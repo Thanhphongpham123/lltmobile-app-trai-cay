@@ -11,6 +11,7 @@ import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -58,7 +59,8 @@ public class home_activity extends AppCompatActivity {
 
         edtSearch.addTextChangedListener(new TextWatcher() {
             @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
 
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
@@ -67,7 +69,8 @@ public class home_activity extends AppCompatActivity {
             }
 
             @Override
-            public void afterTextChanged(Editable s) {}
+            public void afterTextChanged(Editable s) {
+            }
         });
 
         FoodDataManager.setupBottomNav(this, "home");
@@ -148,12 +151,15 @@ public class home_activity extends AppCompatActivity {
             cardLp.bottomMargin = dp(12);
             card.setLayoutParams(cardLp);
 
-            TextView tvEmoji = new TextView(this);
-            tvEmoji.setText(food.emoji);
-            tvEmoji.setTextSize(34f);
-            tvEmoji.setGravity(Gravity.CENTER);
+            ImageView tvEmoji = new ImageView(this);
+            tvEmoji.setImageResource(getFruitImage(food.id));
+            tvEmoji.setScaleType(ImageView.ScaleType.CENTER_CROP);
             tvEmoji.setBackgroundResource(R.drawable.bg_food_thumb);
-            LinearLayout.LayoutParams emojiLp = new LinearLayout.LayoutParams(dp(74), dp(74));
+            tvEmoji.setClipToOutline(true);
+
+            LinearLayout.LayoutParams emojiLp =
+                    new LinearLayout.LayoutParams(dp(74), dp(74));
+
             emojiLp.setMarginEnd(dp(14));
             tvEmoji.setLayoutParams(emojiLp);
             card.addView(tvEmoji);
@@ -221,7 +227,8 @@ public class home_activity extends AppCompatActivity {
 
     private void showFoodDetailDialog(FoodDataManager.FoodItem food) {
         new AlertDialog.Builder(this)
-                .setTitle(food.emoji + "  " + food.name)
+                .setTitle(food.name)
+                .setIcon(getFruitImage(food.id))
                 .setMessage("Phân loại: " + food.category + "  |  Đánh giá: ⭐ " + food.rating + "\n"
                         + "Giá bán: " + FoodDataManager.formatCurrency(food.price) + "\n\n"
                         + food.description)
@@ -236,5 +243,30 @@ public class home_activity extends AppCompatActivity {
                 })
                 .setNegativeButton("Đóng", null)
                 .show();
+    }
+
+    private int getFruitImage(String id) {
+        switch (id) {
+            case "fr1":
+                return R.drawable.xoai;
+            case "fr2":
+                return R.drawable.duahau;
+            case "fr3":
+                return R.drawable.khaytraicay;
+            case "fr4":
+                return R.drawable.daumixnho;
+            case "fr5":
+                return R.drawable.kiwivatao;
+            case "fr6":
+                return R.drawable.oivaman;
+            case "fr7":
+                return R.drawable.traicaydamsuachua;
+            case "fr8":
+                return R.drawable.traicaydamsuadac;
+            case "fr9":
+                return R.drawable.nuocepcam;
+            default:
+                return R.drawable.khaytraicay;
+        }
     }
 }

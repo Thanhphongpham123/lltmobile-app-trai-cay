@@ -357,11 +357,11 @@ public class cart_activity extends AppCompatActivity {
             rowLp.bottomMargin = dp(10);
             row.setLayoutParams(rowLp);
 
-            TextView tvEmoji = new TextView(this);
-            tvEmoji.setText(item.food.emoji);
-            tvEmoji.setTextSize(28f);
-            tvEmoji.setGravity(Gravity.CENTER);
+            ImageView tvEmoji = new ImageView(this);
+            tvEmoji.setImageResource(getFruitImage(item.food.id));
+            tvEmoji.setScaleType(ImageView.ScaleType.CENTER_CROP);
             tvEmoji.setBackgroundResource(R.drawable.bg_food_thumb);
+            tvEmoji.setClipToOutline(true);
             LinearLayout.LayoutParams emojiLp = new LinearLayout.LayoutParams(dp(54), dp(54));
             emojiLp.setMarginEnd(dp(12));
             tvEmoji.setLayoutParams(emojiLp);
@@ -500,6 +500,31 @@ public class cart_activity extends AppCompatActivity {
             card.addView(tvTotal);
 
             llCartItems.addView(card);
+        }
+    }
+
+    private int getFruitImage(String id) {
+        switch (id) {
+            case "fr1":
+                return R.drawable.xoai;
+            case "fr2":
+                return R.drawable.duahau;
+            case "fr3":
+                return R.drawable.khaytraicay;
+            case "fr4":
+                return R.drawable.daumixnho;
+            case "fr5":
+                return R.drawable.kiwivatao;
+            case "fr6":
+                return R.drawable.oivaman;
+            case "fr7":
+                return R.drawable.traicaydamsuachua;
+            case "fr8":
+                return R.drawable.traicaydamsuadac;
+            case "fr9":
+                return R.drawable.nuocepcam;
+            default:
+                return R.drawable.khaytraicay;
         }
     }
 }
