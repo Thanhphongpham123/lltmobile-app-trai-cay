@@ -114,12 +114,20 @@
   ],
   "orders": [
     {
+      "orderId": "#FR-2647",
+      "dateTime": "03/12/2026 - 00:42",
+      "itemsSummary": "1x Khay Trái Cây Nhiệt Đới Mix 5 Vị (600g)\n1x Hộp Dâu Tây Đà Lạt & Nho Xanh (350g)\n1x Hộp Kiwi Vàng & Táo Envy Cắt Sẵn (400g)\n2x Hộp Xoài Cát Hòa Lộc Cắt Sẵn (400g)\n1x Hộp Dưa Hấu Không Hạt Ướp Lạnh (450g)",
+      "totalPrice": 363000,
+      "address": "TP. Hồ Chí Minh",
+      "status": "Đã thanh toán QR (FC8056)"
+    },
+    {
       "orderId": "#FR-2825",
       "dateTime": "27/11/2026 - 02:33",
       "itemsSummary": "2x Hộp Ổi Hồng & Mận An Phước Giòn Ngọt\n1x Tô Trái Cây Dầm Sữa Chua Hy Lạp",
       "totalPrice": 140000,
       "address": "TP. Hồ Chí Minh",
-      "status": "Đã thanh toán QR (FC3975)"
+      "status": "Đã thanh toán & Hoàn thành"
     },
     {
       "orderId": "#FR-2041",

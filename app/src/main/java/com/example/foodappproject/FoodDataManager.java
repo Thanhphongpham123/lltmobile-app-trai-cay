@@ -470,6 +470,35 @@ public class FoodDataManager {
         return sum;
     }
 
+    public static void syncOrdersFromServer(Context context, Runnable onUpdated) {
+        new Thread(() -> {
+            JSONObject res = ApiClient.requestSync("GET", "/orders", null);
+            if (res != null && res.optBoolean("success", false)) {
+                JSONArray arr = res.optJSONArray("data");
+                if (arr != null) {
+                    List<OrderRecord> synced = new ArrayList<>();
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o != null) {
+                            synced.add(new OrderRecord(
+                                    o.optString("orderId"),
+                                    o.optString("dateTime"),
+                                    o.optString("itemsSummary"),
+                                    o.optInt("totalPrice"),
+                                    o.optString("address"),
+                                    o.optString("status")
+                            ));
+                        }
+                    }
+                    saveOrders(context, synced);
+                    if (onUpdated != null) {
+                        onUpdated.run();
+                    }
+                }
+            }
+        }).start();
+    }
+
     public static String getStoreName(Context context) {
         return context.getSharedPreferences(PREFS_FOOD, Context.MODE_PRIVATE)
                 .getString(KEY_STORE_NAME, "Quán Trái Cây Cắt Sẵn FreshCut");

@@ -78,9 +78,9 @@ public class cart_activity extends AppCompatActivity {
 
         rgPaymentMethod.setOnCheckedChangeListener((group, checkedId) -> {
             if (checkedId == R.id.rbQrPayment) {
-                btnCheckout.setText("📱 Hiện Mã QR Để Thanh Toán");
+                btnCheckout.setText("Hiện Mã QR Để Thanh Toán");
             } else {
-                btnCheckout.setText("💵 Đặt Hàng Ngay (Thanh Toán COD)");
+                btnCheckout.setText("Đặt Hàng Ngay (Thanh Toán COD)");
             }
         });
 
@@ -109,6 +109,7 @@ public class cart_activity extends AppCompatActivity {
         String address = prefs.getString(profile_activity.KEY_ADDRESS, "TP. Hồ Chí Minh");
         tvDeliveryAddress.setText(name + " • " + phone + "\n" + address);
         refreshScreen();
+        FoodDataManager.syncOrdersFromServer(this, () -> runOnUiThread(this::refreshScreen));
     }
 
     @Override
@@ -133,8 +134,8 @@ public class cart_activity extends AppCompatActivity {
         int cartCount = FoodDataManager.getCartTotalCount(this);
         List<FoodDataManager.OrderRecord> orders = FoodDataManager.getOrders(this);
 
-        btnTabCart.setText("🛒 Giỏ hàng (" + cartCount + ")");
-        btnTabPaid.setText("✅ Đã thanh toán (" + orders.size() + ")");
+        btnTabCart.setText("Giỏ hàng (" + cartCount + ")");
+        btnTabPaid.setText("Đã thanh toán (" + orders.size() + ")");
 
         if (!showingPaidTab) {
             btnTabCart.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#2E7D32")));
@@ -165,11 +166,21 @@ public class cart_activity extends AppCompatActivity {
         int totalAmount = FoodDataManager.getCartSubtotal(this) + FoodDataManager.getDeliveryFee(this);
         String txCode = "FC" + (1000 + new Random().nextInt(8999));
 
-        // Đăng ký phiên giao dịch chờ thanh toán lên REST API Server
+        // Đăng ký phiên giao dịch chờ thanh toán lên REST API Server (kèm tên khách & danh sách món)
         try {
+            SharedPreferences prefs = getSharedPreferences(profile_activity.PREFS_NAME, MODE_PRIVATE);
+            String customerName = prefs.getString(profile_activity.KEY_NAME, "Pham Ngoc Thanh Phong");
+            List<FoodDataManager.CartItem> cartList = FoodDataManager.getCartItems(this);
+            StringBuilder itemsSb = new StringBuilder();
+            for (int i = 0; i < cartList.size(); i++) {
+                if (i > 0) itemsSb.append("\n");
+                itemsSb.append(cartList.get(i).quantity).append("x ").append(cartList.get(i).food.name);
+            }
             JSONObject createBody = new JSONObject();
             createBody.put("txCode", txCode);
             createBody.put("amount", totalAmount);
+            createBody.put("customerName", customerName);
+            createBody.put("itemsSummary", itemsSb.toString());
             ApiClient.requestAsync("POST", "/payments/create", createBody);
         } catch (Exception ignored) {
         }
@@ -242,7 +253,7 @@ public class cart_activity extends AppCompatActivity {
         waitBox.addView(spinner);
 
         TextView tvWaitStatus = new TextView(this);
-        tvWaitStatus.setText("Đang chờ ngân hàng MB Bank xác nhận...\n(http://localhost:3000/mbbank)");
+        tvWaitStatus.setText("Đang chờ MB Bank / Admin xác nhận...\n(http://localhost:3000/admin)");
         tvWaitStatus.setTextSize(12.5f);
         tvWaitStatus.setTypeface(null, Typeface.BOLD);
         tvWaitStatus.setTextColor(Color.parseColor("#1B5E20"));
@@ -301,12 +312,12 @@ public class cart_activity extends AppCompatActivity {
         switchTab(true);
 
         new AlertDialog.Builder(this)
-                .setTitle("🎉 Thanh Toán Thành Công!")
+                .setTitle("Thanh Toán Thành Công")
                 .setMessage("Ngân hàng MB Bank (0352847621) đã xác nhận nhận đủ số tiền "
                         + FoodDataManager.formatCurrency(totalAmount) + ".\n\n"
                         + "• Mã giao dịch: " + txCode + "\n"
                         + "• Mã đơn hàng: " + order.orderId + "\n"
-                        + "• Trạng thái: ✅ Đã thanh toán (QR)")
+                        + "• Trạng thái: Đã thanh toán (QR)")
                 .setPositiveButton("Xem mục Đã thanh toán", null)
                 .show();
     }
@@ -316,7 +327,7 @@ public class cart_activity extends AppCompatActivity {
         String address = prefs.getString(profile_activity.KEY_ADDRESS, "TP. Hồ Chí Minh");
         FoodDataManager.OrderRecord order = FoodDataManager.placeOrder(this, address, paymentStatus);
 
-        Toast.makeText(this, "🎉 Đặt hàng thành công đơn " + order.orderId + "!", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "Đặt hàng thành công đơn " + order.orderId, Toast.LENGTH_LONG).show();
         switchTab(true);
     }
 
@@ -330,7 +341,7 @@ public class cart_activity extends AppCompatActivity {
 
         if (cart.isEmpty()) {
             TextView empty = new TextView(this);
-            empty.setText("🍉 Giỏ trái cây của bạn đang trống.\nHãy qua Trang chủ chọn hộp trái cây tươi hoặc bấm sang mục '✅ Đã thanh toán' ở trên để xem đơn hàng nhé!");
+            empty.setText("Giỏ trái cây của bạn đang trống.\nHãy qua Trang chủ chọn hộp trái cây tươi hoặc bấm sang mục 'Đã thanh toán' ở trên để xem đơn hàng.");
             empty.setTextSize(15.5f);
             empty.setTextColor(Color.parseColor("#33691E"));
             empty.setGravity(Gravity.CENTER);
@@ -435,7 +446,7 @@ public class cart_activity extends AppCompatActivity {
         llCartItems.removeAllViews();
 
         TextView banner = new TextView(this);
-        banner.setText("📋 DANH SÁCH ĐƠN HÀNG ĐÃ THANH TOÁN");
+        banner.setText("DANH SÁCH ĐƠN HÀNG ĐÃ THANH TOÁN");
         banner.setTextSize(14f);
         banner.setTypeface(null, Typeface.BOLD);
         banner.setTextColor(Color.parseColor("#1B5E20"));
@@ -460,7 +471,7 @@ public class cart_activity extends AppCompatActivity {
             topRow.setGravity(Gravity.CENTER_VERTICAL);
 
             TextView tvOrderId = new TextView(this);
-            tvOrderId.setText("🍉 Đơn " + order.orderId);
+            tvOrderId.setText("Đơn " + order.orderId);
             tvOrderId.setTextSize(16f);
             tvOrderId.setTypeface(null, Typeface.BOLD);
             tvOrderId.setTextColor(Color.parseColor("#1B5E20"));
@@ -468,7 +479,7 @@ public class cart_activity extends AppCompatActivity {
             topRow.addView(tvOrderId);
 
             TextView tvBadge = new TextView(this);
-            tvBadge.setText("✅ " + order.status);
+            tvBadge.setText(order.status);
             tvBadge.setTextSize(12.5f);
             tvBadge.setTypeface(null, Typeface.BOLD);
             tvBadge.setTextColor(Color.WHITE);
@@ -479,7 +490,7 @@ public class cart_activity extends AppCompatActivity {
             card.addView(topRow);
 
             TextView tvDate = new TextView(this);
-            tvDate.setText("🕒 " + order.dateTime + "  |  📍 " + order.address);
+            tvDate.setText(order.dateTime + "  |  " + order.address);
             tvDate.setTextSize(13f);
             tvDate.setTextColor(Color.parseColor("#558B2F"));
             tvDate.setPadding(0, dp(6), 0, dp(8));

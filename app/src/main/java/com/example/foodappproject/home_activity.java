@@ -80,14 +80,14 @@ public class home_activity extends AppCompatActivity {
         SharedPreferences prefs = getSharedPreferences(profile_activity.PREFS_NAME, MODE_PRIVATE);
         String name = prefs.getString(profile_activity.KEY_NAME, "Trần Thiên Bửu");
         boolean isOpen = FoodDataManager.isStoreOpen(this);
-        tvHomeGreeting.setText("Xin chào, " + name + (isOpen ? " 🍉" : " (Quán tạm nghỉ)"));
+        tvHomeGreeting.setText("Xin chào, " + name + (isOpen ? "" : " (Quán tạm nghỉ)"));
         updateCartBadge();
         renderFoodList();
     }
 
     private void updateCartBadge() {
         int count = FoodDataManager.getCartTotalCount(this);
-        btnTopCart.setText("🛒 " + count);
+        btnTopCart.setText("Giỏ (" + count + ")");
     }
 
     private int dp(int val) {
@@ -171,7 +171,7 @@ public class home_activity extends AppCompatActivity {
             infoCol.addView(tvName);
 
             TextView tvMeta = new TextView(this);
-            tvMeta.setText(food.category + "  •  ⭐ " + food.rating);
+            tvMeta.setText(food.category + "  •  Đánh giá " + food.rating);
             tvMeta.setTextSize(13f);
             tvMeta.setTextColor(Color.parseColor("#558B2F"));
             tvMeta.setPadding(0, dp(3), 0, dp(4));
@@ -221,8 +221,8 @@ public class home_activity extends AppCompatActivity {
 
     private void showFoodDetailDialog(FoodDataManager.FoodItem food) {
         new AlertDialog.Builder(this)
-                .setTitle(food.emoji + "  " + food.name)
-                .setMessage("Phân loại: " + food.category + "  |  Đánh giá: ⭐ " + food.rating + "\n"
+                .setTitle(food.name)
+                .setMessage("Phân loại: " + food.category + "  |  Đánh giá: " + food.rating + "/5\n"
                         + "Giá bán: " + FoodDataManager.formatCurrency(food.price) + "\n\n"
                         + food.description)
                 .setPositiveButton("Thêm vào giỏ hàng", (dialog, which) -> {

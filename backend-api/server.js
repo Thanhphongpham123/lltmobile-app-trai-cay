@@ -6,7 +6,7 @@ const url = require('url');
 const PORT = 3000;
 const DB_FILE = path.join(__dirname, 'db.json');
 
-// Bộ nhớ lưu các giao dịch QR đang chờ Ngân hàng MB Bank xác nhận
+// Bộ nhớ lưu các giao dịch QR đang chờ Ngân hàng MB Bank / Admin xác nhận
 const pendingPayments = {};
 
 const DEFAULT_DB = {
@@ -181,101 +181,226 @@ function parseBody(req) {
   });
 }
 
-// Trang Web Cổng Ngân Hàng MB Bank (http://localhost:3000/mbbank)
-function renderMbBankPortalHtml() {
+// Trang Web Quản Trị Admin + Cổng Xác Nhận VietQR MB Bank (http://localhost:3000/admin & /mbbank)
+function renderAdminAndMbBankPortalHtml() {
   return `<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
-  <title>MB Bank - Xác Nhận Biến Động Số Dư VietQR</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin FreshCut & Cổng Xác Nhận MB Bank VietQR</title>
   <style>
-    body { font-family: 'Segoe UI', Arial, sans-serif; background: #eef2f7; margin: 0; padding: 24px; color: #1e293b; }
-    .container { max-width: 720px; margin: 0 auto; }
-    .header { background: linear-gradient(135deg, #1e3a8a, #2563eb); color: white; padding: 22px 26px; border-radius: 16px; box-shadow: 0 4px 14px rgba(37,99,235,0.25); }
-    .header h1 { margin: 0 0 6px 0; font-size: 22px; }
-    .header p { margin: 0; opacity: 0.9; font-size: 14px; }
-    .account-box { background: white; border-radius: 14px; padding: 16px 20px; margin-top: 16px; display: flex; justify-content: space-between; align-items: center; border-left: 5px solid #2563eb; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
-    .section-title { margin: 22px 0 12px 0; font-size: 16px; font-weight: 700; color: #1e3a8a; }
-    .tx-card { background: white; border-radius: 14px; padding: 18px 20px; margin-bottom: 14px; box-shadow: 0 2px 10px rgba(0,0,0,0.07); border: 1.5px solid #cbd5e1; }
-    .tx-card.paid { border-color: #22c55e; background: #f0fdf4; }
-    .tx-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-    .tx-code { font-size: 18px; font-weight: 700; color: #1e3a8a; }
-    .badge { padding: 5px 12px; border-radius: 20px; font-size: 12.5px; font-weight: 700; }
-    .badge.pending { background: #fef3c7; color: #d97706; }
-    .badge.paid { background: #22c55e; color: white; }
-    .amount { font-size: 21px; font-weight: 800; color: #ea580c; margin: 6px 0; }
-    .btn-confirm { background: #16a34a; color: white; border: none; padding: 13px 20px; font-size: 15.5px; font-weight: 700; border-radius: 10px; cursor: pointer; width: 100%; margin-top: 10px; transition: 0.2s; }
+    * { box-sizing: border-box; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: #f1f8e9; margin: 0; padding: 20px; color: #1e293b; }
+    .container { max-width: 820px; margin: 0 auto; }
+    .header { background: linear-gradient(135deg, #1b5e20, #2e7d32); color: white; padding: 20px 24px; border-radius: 16px; box-shadow: 0 4px 14px rgba(27,94,32,0.22); }
+    .header h1 { margin: 0 0 6px 0; font-size: 21px; }
+    .header p { margin: 0; opacity: 0.92; font-size: 13.5px; }
+    .account-box { background: white; border-radius: 14px; padding: 14px 18px; margin-top: 14px; display: flex; justify-content: space-between; align-items: center; border-left: 5px solid #2563eb; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+    .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
+    .kpi { background: white; border-radius: 14px; padding: 14px; text-align: center; box-shadow: 0 2px 8px rgba(0,0,0,0.06); border: 1px solid #c8e6c9; }
+    .kpi-label { font-size: 12.5px; color: #33691e; font-weight: 600; }
+    .kpi-val { font-size: 20px; font-weight: 800; color: #1b5e20; margin-top: 4px; }
+    .kpi-val.orange { color: #e65100; }
+    .tabs { display: flex; gap: 10px; margin-top: 16px; }
+    .tab-btn { flex: 1; padding: 12px 16px; border: none; border-radius: 12px; font-size: 15px; font-weight: 700; cursor: pointer; background: #c8e6c9; color: #1b5e20; transition: 0.2s; }
+    .tab-btn.active { background: #1b5e20; color: white; box-shadow: 0 3px 10px rgba(27,94,32,0.25); }
+    .section-title { margin: 18px 0 10px 0; font-size: 15px; font-weight: 700; color: #1b5e20; }
+    .card { background: white; border-radius: 14px; padding: 16px 18px; margin-bottom: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); border: 1.5px solid #c8e6c9; }
+    .card.pending-card { border-color: #f59e0b; background: #fffbeb; }
+    .card.paid-card { border-color: #22c55e; background: #f0fdf4; }
+    .card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .code { font-size: 17px; font-weight: 800; color: #1e3a8a; }
+    .badge { padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .badge.pending { background: #fef3c7; color: #b45309; }
+    .badge.paid { background: #16a34a; color: white; }
+    .badge.cancel { background: #dc2626; color: white; }
+    .badge.shipping { background: #0284c7; color: white; }
+    .amount { font-size: 20px; font-weight: 800; color: #e65100; margin: 6px 0; }
+    .meta { font-size: 13.5px; color: #475569; line-height: 1.5; white-space: pre-line; }
+    .btn-confirm { background: #16a34a; color: white; border: none; padding: 13px 18px; font-size: 15px; font-weight: 700; border-radius: 10px; cursor: pointer; width: 100%; margin-top: 10px; }
     .btn-confirm:hover { background: #15803d; }
-    .empty { background: white; border-radius: 14px; padding: 36px 20px; text-align: center; color: #64748b; border: 1px dashed #cbd5e1; }
+    .actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+    .btn-sm { flex: 1; min-width: 100px; border: none; padding: 9px 10px; border-radius: 8px; color: white; font-weight: 700; font-size: 13px; cursor: pointer; }
+    .btn-ship { background: #0288d1; }
+    .btn-done { background: #2e7d32; }
+    .btn-cancel { background: #d32f2f; }
+    .btn-del { flex: 0 0 auto; min-width: 44px; background: #64748b; }
+    .empty { background: white; border-radius: 14px; padding: 32px 18px; text-align: center; color: #64748b; border: 1.5px dashed #a5d6a7; line-height: 1.6; }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="header">
-      <h1>🏦 MB BANK - CỔNG XÁC NHẬN THANH TOÁN VIETQR 24/7</h1>
-      <p>Khi bạn xác nhận nhận tiền tại đây, màn hình App Android của khách sẽ tự động báo "Thanh toán thành công"</p>
+      <h1>WEB ADMIN FRESHCUT & CỔNG XÁC NHẬN MB BANK VIETQR</h1>
+      <p>Duyệt thanh toán QR & Quản lý đơn hàng trực tiếp theo thời gian thực</p>
     </div>
 
     <div class="account-box">
       <div>
-        <div style="font-size:13px;color:#64748b;">Tài khoản thụ hưởng VietQR</div>
-        <div style="font-size:17px;font-weight:700;color:#0f172a;margin-top:2px;">PHAM NGOC THANH PHONG</div>
+        <div style="font-size:12.5px;color:#64748b;">Tài khoản nhận tiền VietQR</div>
+        <div style="font-size:16.5px;font-weight:700;color:#0f172a;margin-top:2px;">PHAM NGOC THANH PHONG</div>
       </div>
       <div style="text-align:right;">
-        <div style="font-size:13px;color:#64748b;">Số tài khoản MB Bank</div>
-        <div style="font-size:18px;font-weight:800;color:#2563eb;margin-top:2px;">0352847621</div>
+        <div style="font-size:12.5px;color:#64748b;">MB Bank (Napas 24/7)</div>
+        <div style="font-size:17.5px;font-weight:800;color:#2563eb;margin-top:2px;">0352847621</div>
       </div>
     </div>
 
-    <div class="section-title">📡 GIAO DỊCH QR ĐANG CHỜ XÁC NHẬN TRÊN APP ANDROID (Tự động cập nhật)</div>
-    <div id="txList">Đang tải danh sách giao dịch...</div>
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">QR Chờ Duyệt</div>
+        <div class="kpi-val orange" id="kpiPending">0</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Tổng Đơn Hàng</div>
+        <div class="kpi-val" id="kpiOrders">0</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Doanh Thu</div>
+        <div class="kpi-val orange" id="kpiRevenue">0đ</div>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button id="tabQrBtn" class="tab-btn active" onclick="switchTab('qr')">Duyệt Thanh Toán QR (<span id="badgeQrCount">0</span>)</button>
+      <button id="tabOrdersBtn" class="tab-btn" onclick="switchTab('orders')">Quản Lý Đơn Hàng (<span id="badgeOrderCount">0</span>)</button>
+    </div>
+
+    <div id="panelQr">
+      <div class="section-title">GIAO DỊCH VIETQR TỪ APP ANDROID (Tự động cập nhật)</div>
+      <div id="txList">Đang tải...</div>
+    </div>
+
+    <div id="panelOrders" style="display:none;">
+      <div class="section-title">DANH SÁCH ĐƠN HÀNG ĐÃ ĐẶT (Đồng bộ 2 chiều với App Android)</div>
+      <div id="orderList">Đang tải...</div>
+    </div>
   </div>
 
   <script>
+    let currentTab = 'qr';
+
     function formatVnd(n) {
       return Number(n || 0).toLocaleString('vi-VN') + 'đ';
     }
 
-    async function loadTransactions() {
+    function switchTab(tab) {
+      currentTab = tab;
+      document.getElementById('tabQrBtn').classList.toggle('active', tab === 'qr');
+      document.getElementById('tabOrdersBtn').classList.toggle('active', tab === 'orders');
+      document.getElementById('panelQr').style.display = tab === 'qr' ? 'block' : 'none';
+      document.getElementById('panelOrders').style.display = tab === 'orders' ? 'block' : 'none';
+    }
+
+    async function loadAll() {
       try {
-        const res = await fetch('/api/payments');
-        const json = await res.json();
-        const list = json.data || [];
-        const container = document.getElementById('txList');
+        const [payRes, ordRes] = await Promise.all([
+          fetch('/api/payments'),
+          fetch('/api/orders')
+        ]);
+        const payJson = await payRes.json();
+        const ordJson = await ordRes.json();
 
-        if (list.length === 0) {
-          container.innerHTML = '<div class="empty">⏳ Hiện chưa có khách nào mở mã QR thanh toán.<br><br>Hãy bấm <b>"📱 Hiện Mã QR Để Thanh Toán"</b> trên máy ảo Android, giao dịch sẽ hiện lên tại đây ngay lập tức!</div>';
-          return;
-        }
+        const payments = payJson.data || [];
+        const orders = ordJson.data || [];
 
-        container.innerHTML = list.map(tx => {
-          const isPaid = tx.status === 'PAID';
-          return \`
-            <div class="tx-card \${isPaid ? 'paid' : ''}">
-              <div class="tx-top">
-                <span class="tx-code">Nội dung CK: \${tx.txCode}</span>
-                <span class="badge \${isPaid ? 'paid' : 'pending'}">\${isPaid ? '✅ ĐÃ BÁO THÀNH CÔNG VỀ APP' : '⏳ App đang chờ ngân hàng xác nhận...'}</span>
-              </div>
-              <div class="amount">Số tiền: +\${formatVnd(tx.amount)}</div>
-              <div style="font-size:13.5px;color:#475569;margin-top:4px;">🕒 Thời gian tạo: \${tx.createdAt}</div>
-              \${!isPaid ? \`
-                <button class="btn-confirm" onclick="confirmPayment('\${tx.txCode}')">
-                  ✅ MB BANK BÁO CÓ: XÁC NHẬN ĐÃ NHẬN +\${formatVnd(tx.amount)}
-                </button>
-              \` : '<div style="margin-top:8px;color:#15803d;font-weight:700;font-size:14px;">✔ Màn hình máy ảo Android đã nhận tín hiệu thành công!</div>'}
-            </div>
-          \`;
-        }).join('');
+        const pendingCount = payments.filter(p => p.status === 'PENDING').length;
+        const revenue = orders
+          .filter(o => !(o.status || '').includes('Đã hủy'))
+          .reduce((sum, o) => sum + Number(o.totalPrice || 0), 0);
+
+        document.getElementById('kpiPending').textContent = pendingCount + ' GD';
+        document.getElementById('kpiOrders').textContent = orders.length + ' đơn';
+        document.getElementById('kpiRevenue').textContent = formatVnd(revenue);
+        document.getElementById('badgeQrCount').textContent = pendingCount;
+        document.getElementById('badgeOrderCount').textContent = orders.length;
+
+        renderPayments(payments);
+        renderOrders(orders);
       } catch (e) {}
+    }
+
+    function renderPayments(list) {
+      const container = document.getElementById('txList');
+      if (list.length === 0) {
+        container.innerHTML = '<div class="empty">Hiện chưa có khách nào mở mã QR thanh toán.<br>Hãy bấm <b>"Hiện Mã QR Để Thanh Toán"</b> trên App Android, giao dịch sẽ tự động hiện lên tại đây.</div>';
+        return;
+      }
+
+      container.innerHTML = list.map(tx => {
+        const isPaid = tx.status === 'PAID';
+        return \`
+          <div class="card \${isPaid ? 'paid-card' : 'pending-card'}">
+            <div class="card-top">
+              <span class="code">Nội dung CK: \${tx.txCode}</span>
+              <span class="badge \${isPaid ? 'paid' : 'pending'}">\${isPaid ? 'ĐÃ DUYỆT & BÁO VỀ APP' : 'Đang chờ xác nhận...'}</span>
+            </div>
+            <div class="amount">+\${formatVnd(tx.amount)}</div>
+            <div class="meta">Khách hàng: <b>\${tx.customerName || 'Khách mua hàng'}</b>\${tx.itemsSummary ? '\\nMón đặt:\\n' + tx.itemsSummary : ''}\\nThời gian: \${tx.createdAt}</div>
+            \${!isPaid ? \`
+              <button class="btn-confirm" onclick="confirmPayment('\${tx.txCode}')">
+                XÁC NHẬN ĐÃ NHẬN TIỀN QR (+\${formatVnd(tx.amount)})
+              </button>
+            \` : '<div style="margin-top:8px;color:#15803d;font-weight:700;font-size:14px;">Màn hình máy ảo Android đã tự động báo Thanh toán thành công.</div>'}
+          </div>
+        \`;
+      }).join('');
+    }
+
+    function renderOrders(orders) {
+      const container = document.getElementById('orderList');
+      if (orders.length === 0) {
+        container.innerHTML = '<div class="empty">Chưa có đơn hàng nào.</div>';
+        return;
+      }
+
+      container.innerHTML = orders.map(o => {
+        let badgeCls = 'paid';
+        if ((o.status || '').includes('hủy')) badgeCls = 'cancel';
+        else if ((o.status || '').includes('giao')) badgeCls = 'shipping';
+        const encId = encodeURIComponent(o.orderId);
+        return \`
+          <div class="card">
+            <div class="card-top">
+              <span class="code" style="color:#1b5e20;">Đơn \${o.orderId}</span>
+              <span class="badge \${badgeCls}">\${o.status}</span>
+            </div>
+            <div class="meta">Thời gian: \${o.dateTime}  |  Địa chỉ: \${o.address}\\n\${o.itemsSummary}</div>
+            <div class="amount" style="font-size:17px;">Tổng thu: \${formatVnd(o.totalPrice)}</div>
+            <div class="actions">
+              <button class="btn-sm btn-ship" onclick="updateOrder('\${encId}', 'Đang giao lạnh')">Giao lạnh</button>
+              <button class="btn-sm btn-done" onclick="updateOrder('\${encId}', 'Đã thanh toán & Hoàn thành')">Hoàn thành</button>
+              <button class="btn-sm btn-cancel" onclick="updateOrder('\${encId}', 'Đã hủy')">Hủy đơn</button>
+              <button class="btn-sm btn-del" onclick="deleteOrder('\${encId}')">Xóa</button>
+            </div>
+          </div>
+        \`;
+      }).join('');
     }
 
     async function confirmPayment(txCode) {
       await fetch('/api/payments/' + encodeURIComponent(txCode) + '/confirm', { method: 'POST' });
-      loadTransactions();
+      loadAll();
     }
 
-    loadTransactions();
-    setInterval(loadTransactions, 1500);
+    async function updateOrder(encId, status) {
+      await fetch('/api/orders/' + encId + '/status', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status })
+      });
+      loadAll();
+    }
+
+    async function deleteOrder(encId) {
+      if (!confirm('Xóa đơn hàng này?')) return;
+      await fetch('/api/orders/' + encId, { method: 'DELETE' });
+      loadAll();
+    }
+
+    loadAll();
+    setInterval(loadAll, 1500);
   </script>
 </body>
 </html>`;
@@ -290,9 +415,9 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { status: 'ok' });
   }
 
-  // Giao diện Web Cổng Ngân Hàng MB Bank: http://localhost:3000/mbbank
-  if (method === 'GET' && (pathname === '/mbbank' || pathname === '/')) {
-    return sendHtml(res, renderMbBankPortalHtml());
+  // Giao diện Web Admin + Cổng Ngân Hàng MB Bank: http://localhost:3000/admin hoặc /mbbank
+  if (method === 'GET' && (pathname === '/mbbank' || pathname === '/admin' || pathname === '/')) {
+    return sendHtml(res, renderAdminAndMbBankPortalHtml());
   }
 
   // API Quản lý Giao dịch Thanh toán QR thời gian thực
@@ -307,11 +432,13 @@ const server = http.createServer(async (req, res) => {
     const tx = {
       txCode,
       amount: Number(body.amount) || 0,
+      customerName: body.customerName || 'Khách mua hàng',
+      itemsSummary: body.itemsSummary || '',
       status: 'PENDING',
       createdAt: new Date().toLocaleTimeString('vi-VN') + ' - ' + new Date().toLocaleDateString('vi-VN')
     };
     pendingPayments[txCode] = tx;
-    console.log(`[MB-BANK QR] Khởi tạo chờ thanh toán: ${txCode} - ${tx.amount}đ`);
+    console.log(`[MB-BANK QR] Khởi tạo chờ thanh toán: ${txCode} - ${tx.amount}đ (${tx.customerName})`);
     return sendJson(res, 201, { success: true, data: tx });
   }
 
@@ -320,19 +447,19 @@ const server = http.createServer(async (req, res) => {
     const txCode = decodeURIComponent(parts[0]);
     const action = parts[1];
 
-    // App Android gọi liên tục mỗi 1.5s để kiểm tra ngân hàng đã báo thành công chưa
     if (method === 'GET' && !action) {
       const tx = pendingPayments[txCode];
       if (!tx) return sendJson(res, 404, { success: false, status: 'NOT_FOUND' });
       return sendJson(res, 200, { success: true, status: tx.status, data: tx });
     }
 
-    // Cổng MB Bank xác nhận đã nhận tiền
     if ((method === 'POST' || method === 'PUT') && action === 'confirm') {
       if (!pendingPayments[txCode]) {
         pendingPayments[txCode] = {
           txCode,
           amount: 0,
+          customerName: 'Khách mua hàng',
+          itemsSummary: '',
           status: 'PAID',
           createdAt: new Date().toLocaleTimeString('vi-VN')
         };
@@ -349,7 +476,8 @@ const server = http.createServer(async (req, res) => {
   if (method === 'GET' && (pathname === '/api/health' || pathname === '/api')) {
     return sendJson(res, 200, {
       success: true,
-      message: "FreshCut Fruit REST API + MB Bank VietQR Webhook đang hoạt động!",
+      message: "FreshCut Fruit REST API + Web Admin + MB Bank VietQR đang hoạt động!",
+      adminPortal: "http://localhost:3000/admin",
       mbbankPortal: "http://localhost:3000/mbbank"
     });
   }
@@ -497,8 +625,8 @@ const server = http.createServer(async (req, res) => {
 loadDb();
 server.listen(PORT, '0.0.0.0', () => {
   console.log('====================================================');
-  console.log(`  FRESHCUT FRUIT REST API SERVER RUNNING ON PORT ${PORT}`);
-  console.log(`  Cong Xac Nhan MB Bank: http://localhost:${PORT}/mbbank`);
-  console.log(`  Android Emulator URL:  http://10.0.2.2:${PORT}/api`);
+  console.log(`  FRESHCUT REST API + WEB ADMIN RUNNING ON PORT ${PORT}`);
+  console.log(`  Web Admin & MB Bank QR: http://localhost:${PORT}/admin`);
+  console.log(`  Android Emulator URL:   http://10.0.2.2:${PORT}/api`);
   console.log('====================================================');
 });
