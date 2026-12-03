@@ -42,7 +42,7 @@
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
             android:singleLine="true"
-            android:text="🛒 Giỏ hàng"
+            android:text="Giỏ hàng"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
             android:textSize="13.5sp"
@@ -59,7 +59,7 @@
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
             android:singleLine="true"
-            android:text="✅ Đã thanh toán"
+            android:text="Đã thanh toán"
             android:textAllCaps="false"
             android:textColor="#1B5E20"
             android:textSize="13.5sp"
@@ -85,7 +85,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="📍 Địa chỉ nhận trái cây tươi"
+            android:text="Địa chỉ nhận trái cây tươi"
             android:textColor="#1B5E20"
             android:textSize="13.5sp"
             android:textStyle="bold" />
@@ -137,7 +137,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="💳 Phương thức thanh toán:"
+            android:text="Phương thức thanh toán:"
             android:textColor="#1B5E20"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -154,7 +154,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="36dp"
                 android:checked="true"
-                android:text="📱 Chuyển khoản qua Mã QR (VietQR - MB Bank)"
+                android:text="Chuyển khoản qua Mã QR (VietQR - MB Bank)"
                 android:textColor="#1B5E20"
                 android:textSize="13.5sp"
                 android:textStyle="bold" />
@@ -163,7 +163,7 @@
                 android:id="@+id/rbCodPayment"
                 android:layout_width="match_parent"
                 android:layout_height="36dp"
-                android:text="💵 Thanh toán tiền mặt khi nhận hàng (COD)"
+                android:text="Thanh toán tiền mặt khi nhận hàng (COD)"
                 android:textColor="#33691E"
                 android:textSize="13.5sp" />
         </RadioGroup>
@@ -198,7 +198,7 @@
             android:layout_height="52dp"
             android:layout_marginTop="10dp"
             android:backgroundTint="#E65100"
-            android:text="📱 Hiện Mã QR Để Thanh Toán"
+            android:text="Hiện Mã QR Để Thanh Toán"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
             android:textSize="16.5sp"

@@ -268,7 +268,7 @@ public class home_activity extends AppCompatActivity {
         ImageView photo = row.findViewById(R.id.foodPhoto);
         TextView emoji = row.findViewById(R.id.foodEmoji);
         name.setText(food.name);
-        meta.setText(food.category + "  •  ⭐ " + food.rating);
+        meta.setText(food.category + "  •  Đánh giá " + food.rating);
         price.setText(FoodDataManager.formatCurrency(food.price));
         int fallback;
         String photoId;
@@ -304,8 +304,8 @@ public class home_activity extends AppCompatActivity {
 
     private void showFoodDetailDialog(FoodDataManager.FoodItem food) {
         new AlertDialog.Builder(this)
-                .setTitle(food.emoji + "  " + food.name)
-                .setMessage("Phân loại: " + food.category + "  |  Đánh giá: ⭐ " + food.rating + "\n"
+                .setTitle(food.name)
+                .setMessage("Phân loại: " + food.category + "  |  Đánh giá: " + food.rating + "/5\n"
                         + "Giá bán: " + FoodDataManager.formatCurrency(food.price) + "\n\n"
                         + food.description)
                 .setPositiveButton("Thêm vào giỏ hàng", (dialog, which) -> {

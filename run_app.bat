@@ -48,6 +48,7 @@ if not "%BOOT%"=="1" (
 )
 
 echo [4/4] Dang cai dat APK va mo ung dung tren may ao...
+adb.exe reverse tcp:3000 tcp:3000 >nul 2>&1
 adb.exe install -r "c:\mb cuoi ky\FoodAppProject\app\build\outputs\apk\debug\app-debug.apk"
 adb.exe shell am force-stop com.google.android.apps.nexuslauncher >nul 2>&1
 adb.exe shell am start -n "com.example.foodappproject/.login_activity"
