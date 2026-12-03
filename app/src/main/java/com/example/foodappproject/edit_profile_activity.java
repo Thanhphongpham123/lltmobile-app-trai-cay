@@ -1,6 +1,10 @@
 package com.example.foodappproject;
 
 import android.content.SharedPreferences;
+import android.content.Intent;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import com.google.android.gms.maps.model.LatLng;
 import android.os.Bundle;
 import android.util.Patterns;
 import android.widget.Button;
@@ -34,11 +38,25 @@ public class edit_profile_activity extends AppCompatActivity {
     @Override
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        state.putParcelable(AddressMapActivity.PIN, pin);
+        state.putString(AddressMapActivity.ADDRESS, pinnedAddress);
         if (pendingAvatar != null) state.putString("selected_avatar", pendingAvatar.toString());
     }
 
-    private EditText edtName;
     private EditText edtAddress;
+    private LatLng pin;
+    private String pinnedAddress;
+    private final ActivityResultLauncher<Intent> pickAddress = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                Intent data = result.getData();
+                if (result.getResultCode() == RESULT_OK && data != null) {
+                    pin = data.getParcelableExtra(AddressMapActivity.PIN);
+                    pinnedAddress = data.getStringExtra(AddressMapActivity.ADDRESS);
+                    edtAddress.setText(pinnedAddress);
+                }
+            });
+
+    private EditText edtName;
     private EditText edtEmail;
     private EditText edtPhone;
 
@@ -65,6 +83,28 @@ public class edit_profile_activity extends AppCompatActivity {
         edtEmail.setText(prefs.getString(profile_activity.KEY_EMAIL, ""));
         edtPhone.setText(prefs.getString(profile_activity.KEY_PHONE, ""));
 
+        if (savedInstanceState != null) {
+            pin = savedInstanceState.getParcelable(AddressMapActivity.PIN);
+            pinnedAddress = savedInstanceState.getString(AddressMapActivity.ADDRESS);
+        } else if (prefs.contains("pin_lat") && prefs.contains("pin_lng")) {
+            pin = new LatLng(Double.parseDouble(prefs.getString("pin_lat", "0")),
+                    Double.parseDouble(prefs.getString("pin_lng", "0")));
+            pinnedAddress = edtAddress.getText().toString();
+        }
+        Button mapButton = findViewById(R.id.pickAddress);
+        mapButton.setOnClickListener(v -> {
+            if (getString(R.string.maps_api_key).trim().isEmpty()) {
+                Toast.makeText(this, "Chưa cấu hình Google Maps. Bạn có thể nhập địa chỉ trực tiếp.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            Intent intent = new Intent(this, AddressMapActivity.class);
+            if (pin != null && edtAddress.getText().toString().trim().equals(pinnedAddress)) {
+                intent.putExtra(AddressMapActivity.PIN, pin);
+                intent.putExtra(AddressMapActivity.ADDRESS, pinnedAddress);
+            }
+            pickAddress.launch(intent);
+        });
+
         ImageButton btnBack = findViewById(R.id.BackToProfile);
         btnBack.setOnClickListener(v -> finish());
 
@@ -88,6 +128,7 @@ public class edit_profile_activity extends AppCompatActivity {
             edtEmail.setEnabled(!busy);
             edtPhone.setEnabled(!busy);
             edtAddress.setEnabled(!busy);
+            mapButton.setEnabled(!busy);
             if (state == AvatarUpload.State.SAVED) {
                 Toast.makeText(this, "Đã lưu hồ sơ và ảnh đại diện", Toast.LENGTH_SHORT).show();
                 finish();
@@ -124,6 +165,13 @@ public class edit_profile_activity extends AppCompatActivity {
                     .putString(profile_activity.KEY_EMAIL, email)
                     .putString(profile_activity.KEY_PHONE, phone);
 
+            // Lưu ghim cùng hồ sơ. Nếu nhập địa chỉ khác, xóa tọa độ cũ.
+            if (pin != null && address.equals(pinnedAddress)) {
+                changes.putString("pin_lat", Double.toString(pin.latitude));
+                changes.putString("pin_lng", Double.toString(pin.longitude));
+            } else {
+                changes.remove("pin_lat").remove("pin_lng");
+            }
             if (pendingAvatar != null) {
                 if (getString(R.string.avatar_cloud_name).isEmpty() || getString(R.string.avatar_upload_preset).isEmpty()) {
                     Toast.makeText(this, "Chưa cấu hình Cloudinary để lưu ảnh.", Toast.LENGTH_LONG).show();

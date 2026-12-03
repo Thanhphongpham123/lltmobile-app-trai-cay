@@ -118,90 +118,22 @@ test('3. Login: Admin succeeds with valid credentials and fails with wrong passw
   assert.equal(meTampered.status, 401);
 });
 
-test('4. Register: validates inputs, blocks duplicates & role escalation, persists hashed user', async () => {
-  const invalidEmail = await reqJson('POST', '/api/auth/register', {
-    name: 'Nguyen Van A',
-    email: 'sai-dinh-dang',
-    phone: '0901234567',
-    password: 'password123'
-  });
-  assert.equal(invalidEmail.status, 400);
-
-  const missingName = await reqJson('POST', '/api/auth/register', {
-    name: '',
-    email: 'newuser@example.com',
-    phone: '0901234567',
-    password: 'password123'
-  });
-  assert.equal(missingName.status, 400);
-
-  const badPhone = await reqJson('POST', '/api/auth/register', {
-    name: 'Nguyen Van A',
-    email: 'newuser@example.com',
-    phone: '123',
-    password: 'password123'
-  });
-  assert.equal(badPhone.status, 400);
-
-  const weakPass = await reqJson('POST', '/api/auth/register', {
-    name: 'Nguyen Van A',
-    email: 'newuser@example.com',
-    phone: '0901234567',
-    password: '123'
-  });
-  assert.equal(weakPass.status, 400);
-
-  // Attempt to register with role: ADMIN must still be forced to CUSTOMER
-  const created = await reqJson('POST', '/api/auth/register', {
-    name: 'Nguyen Thanh Vien 1',
-    email: 'Nguyen1@Example.com',
-    phone: '0901234567',
-    password: 'matkhaumoi1',
-    role: 'ADMIN'
-  });
-  assert.equal(created.status, 201);
-  assert.equal(created.data.success, true);
-  assert.equal(created.data.role, 'CUSTOMER');
-  assert.equal(created.data.user.role, 'CUSTOMER');
-  assert.equal(created.data.user.email, 'nguyen1@example.com');
-  assert.equal(created.data.user.password, undefined);
-  assert.equal(created.data.user.passwordHash, undefined);
-  assert.ok(created.data.token);
-
-  // Duplicate email must be rejected with 409 and must NOT overwrite existing user
-  const dup = await reqJson('POST', '/api/auth/register', {
-    name: 'Hacker',
-    email: 'nguyen1@example.com',
-    phone: '0999999999',
-    password: 'hackedpassword'
-  });
-  assert.equal(dup.status, 409);
-
-  // Registering with existing admin email must also be rejected with 409
-  const dupAdmin = await reqJson('POST', '/api/auth/register', {
-    name: 'Fake Admin',
-    email: 'admin@fruit.vn',
-    phone: '0911111111',
-    password: 'password123'
-  });
-  assert.equal(dupAdmin.status, 409);
-
-  // Original password must still work; hacker password must fail
-  const loginOrig = await reqJson('POST', '/api/auth/login', {
-    email: 'nguyen1@example.com',
-    password: 'matkhaumoi1'
-  });
-  assert.equal(loginOrig.status, 200);
-
-  const loginHack = await reqJson('POST', '/api/auth/login', {
-    email: 'nguyen1@example.com',
-    password: 'hackedpassword'
-  });
-  assert.equal(loginHack.status, 401);
+test('4. Firebase registration requires a verified identity; legacy signup is closed', async () => {
+  const old = await reqJson('POST', '/api/auth/register', {});
+  assert.equal(old.status, 410);
+  const provider = await reqJson('POST', '/api/auth/provider', {email: 'admin@fruit.vn'});
+  assert.equal(provider.data.provider, 'legacy');
+  const fresh = await reqJson('POST', '/api/auth/provider', {email: 'firebase-test@example.com'});
+  assert.equal(fresh.data.provider, 'firebase');
+  const rejected = await reqJson('POST', '/api/auth/firebase', {role: 'ADMIN'}, 'invalid');
+  assert.equal(rejected.status, 401);
 });
 
 test('5. Change Password: enforces auth, verifies current password, blocks targeting other accounts', async () => {
   // Unauthenticated request rejected
+  const fixture = JSON.parse(fs.readFileSync(tempDbPath, 'utf8'));
+  fixture.users.push({name: 'Test user', email: 'nguyen1@example.com', password: 'matkhaumoi1', role: 'CUSTOMER'});
+  fs.writeFileSync(tempDbPath, JSON.stringify(fixture));
   const unauth = await reqJson('PUT', '/api/auth/password', {
     currentPassword: '123456',
     newPassword: 'newpassword99'

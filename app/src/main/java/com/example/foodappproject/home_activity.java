@@ -131,33 +131,45 @@ public class home_activity extends AppCompatActivity {
         updateCartBadge();
         // Hiển thị dữ liệu trên máy ngay cả khi chưa có phản hồi từ server.
         showFoods(FoodDataManager.getAllFoods(this));
-        loadFoodsFromServer();
+        lastCatalog = null;
+        loadFoodsFromServer(true);
     }
 
-    private void loadFoodsFromServer() {
+    private final android.os.Handler refreshHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable refreshCatalog = () -> loadFoodsFromServer(false);
+    private final com.google.gson.Gson catalogJson = new com.google.gson.Gson();
+    private String lastCatalog;
+
+    private void loadFoodsFromServer(boolean notifyOffline) {
         fruitRequest = fruitApi.getFruits();
         fruitRequest.enqueue(new Callback<FruitApi.FruitResponse>() {
             @Override
             public void onResponse(Call<FruitApi.FruitResponse> call, Response<FruitApi.FruitResponse> response) {
                 if (call.isCanceled()) return;
+                refreshHandler.postDelayed(refreshCatalog, 5000);
                 FruitApi.FruitResponse body = response.body();
                 if (!response.isSuccessful() || body == null || !body.success || body.data == null) {
-                    showOfflineNotice();
+                    if (notifyOffline) showOfflineNotice();
                     return;
                 }
                 for (FoodDataManager.FoodItem item : body.data) {
                     if (item == null || item.id == null || item.name == null || item.category == null) {
-                        showOfflineNotice();
+                        if (notifyOffline) showOfflineNotice();
                         return;
                     }
                 }
+                String snapshot = catalogJson.toJson(body.data);
+                if (snapshot.equals(lastCatalog)) return;
+                lastCatalog = snapshot;
                 FoodDataManager.saveAllFoods(home_activity.this, body.data);
                 showFoods(body.data);
             }
 
             @Override
             public void onFailure(Call<FruitApi.FruitResponse> call, Throwable error) {
-                if (!call.isCanceled()) showOfflineNotice();
+                if (call.isCanceled()) return;
+                if (notifyOffline) showOfflineNotice();
+                refreshHandler.postDelayed(refreshCatalog, 5000);
             }
         });
     }
@@ -169,6 +181,7 @@ public class home_activity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
+        refreshHandler.removeCallbacks(refreshCatalog);
         if (fruitRequest != null) fruitRequest.cancel();
         super.onPause();
     }
@@ -280,7 +293,12 @@ public class home_activity extends AppCompatActivity {
     }
 
     private void showFoodDetailDialog(FoodDataManager.FoodItem food) {
-        new AlertDialog.Builder(this)
+        Button rate = new Button(this);
+        rate.setEnabled(false);
+        rate.setText("Đang kiểm tra đơn hàng…");
+        rate.setAllCaps(false);
+        AlertDialog detail = new AlertDialog.Builder(this)
+                .setView(rate)
                 .setTitle(food.name)
                 .setMessage("Phân loại: " + food.category + "  |  Đánh giá: " + food.rating + "/5\n"
                         + "Giá bán: " + FoodDataManager.formatCurrency(food.price) + "\n\n"
@@ -295,5 +313,92 @@ public class home_activity extends AppCompatActivity {
                 })
                 .setNegativeButton("Đóng", null)
                 .show();
+        String token = AuthSessionManager.getToken(this);
+        if (token == null || token.isEmpty()) {
+            rate.setText("Đăng nhập để đánh giá");
+            return;
+        }
+        Call<FruitApi.RatingResult> permission = fruitApi.ratingPermission(food.id, "Bearer " + token);
+        detail.setOnDismissListener(d -> permission.cancel());
+        permission.enqueue(new Callback<FruitApi.RatingResult>() {
+            @Override
+            public void onResponse(Call<FruitApi.RatingResult> call, Response<FruitApi.RatingResult> response) {
+                if (!detail.isShowing()) return;
+                FruitApi.RatingResult result = response.body();
+                if (!response.isSuccessful() || result == null) {
+                    rate.setText(response.code() == 401 ? "Đăng nhập lại để đánh giá" : "Chưa kiểm tra được đơn hàng");
+                    return;
+                }
+                rate.setEnabled(result.canRate);
+                if (result.canRate) {
+                    rate.setText("Đánh giá sản phẩm (" + result.remaining + " lượt)");
+                    rate.setOnClickListener(v -> {
+                        detail.dismiss();
+                        showRatingDialog(food, result.orderKey);
+                    });
+                } else {
+                    rate.setText(result.alreadyRated ? "Đã dùng hết lượt đánh giá" : "Chỉ đánh giá sau khi đơn hoàn thành");
+                }
+            }
+
+            @Override
+            public void onFailure(Call<FruitApi.RatingResult> call, Throwable error) {
+                if (!call.isCanceled()) rate.setText("Chưa kiểm tra được đơn hàng");
+            }
+        });
+
+    }
+
+    private void showRatingDialog(FoodDataManager.FoodItem food, String orderKey) {
+        String token = AuthSessionManager.getToken(this);
+        if (token == null || token.isEmpty()) {
+            Toast.makeText(this, "Hãy đăng nhập trực tuyến để đánh giá sản phẩm.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        View form = getLayoutInflater().inflate(R.layout.dialog_product_rating, null);
+        android.widget.RatingBar stars = form.findViewById(R.id.productStars);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(food.name).setView(form)
+                .setNegativeButton("Hủy", null).setPositiveButton("Gửi đánh giá", null).show();
+        Button send = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        send.setEnabled(false);
+        stars.setOnRatingBarChangeListener((bar, value, fromUser) -> send.setEnabled(value >= 1));
+        send.setOnClickListener(v -> {
+            send.setEnabled(false);
+            stars.setEnabled(false);
+            fruitApi.rate(food.id, "Bearer " + token, new FruitApi.RatingRequest((int) stars.getRating(), orderKey))
+                    .enqueue(new Callback<FruitApi.RatingResult>() {
+                        @Override
+                        public void onResponse(Call<FruitApi.RatingResult> call, Response<FruitApi.RatingResult> response) {
+                            if (isDestroyed() || isFinishing()) return;
+                            FruitApi.RatingResult result = response.body();
+                            if (response.isSuccessful() && result != null && result.success) {
+                                for (FoodDataManager.FoodItem item : foods) {
+                                    if (item.id.equals(food.id)) item.rating = result.rating;
+                                }
+                                renderFoodList();
+                                dialog.dismiss();
+                                Toast.makeText(home_activity.this, "Đã lưu đánh giá của bạn", Toast.LENGTH_SHORT).show();
+                            } else if (response.code() == 403) {
+                                dialog.dismiss();
+                                Toast.makeText(home_activity.this, "Đơn này không còn lượt đánh giá cho sản phẩm", Toast.LENGTH_LONG).show();
+                            } else {
+                                retry(response.code() == 401 ? "Phiên đăng nhập đã hết. Hãy đăng nhập lại."
+                                        : "Chưa lưu được đánh giá. Vui lòng thử lại.");
+                            }
+                        }
+
+                        @Override
+                        public void onFailure(Call<FruitApi.RatingResult> call, Throwable error) {
+                            if (!isDestroyed() && !isFinishing()) retry("Chưa kết nối được máy chủ. Vui lòng thử lại.");
+                        }
+
+                        private void retry(String message) {
+                            stars.setEnabled(true);
+                            send.setEnabled(true);
+                            Toast.makeText(home_activity.this, message, Toast.LENGTH_LONG).show();
+                        }
+                    });
+        });
     }
 }

@@ -27,9 +27,14 @@ public class ApiClient {
     private static final String TAG = "FreshCutAPI";
     // 10.0.2.2 là địa chỉ IP đặc biệt của máy ảo Android trỏ về localhost (127.0.0.1) của máy tính
     // Android Emulator: 10.0.2.2; real Android via adb reverse: 127.0.0.1.
-    public static final String BASE_URL = isEmulator()
+    public static final String BASE_URL = resolveBaseUrl();
+
+    private static String resolveBaseUrl() {
+        if (!BuildConfig.FRESHCUT_API_URL.isEmpty()) return BuildConfig.FRESHCUT_API_URL;
+        return isEmulator()
             ? "http://10.0.2.2:3000/api"
             : "http://127.0.0.1:3000/api";
+    }
 
     private static boolean isEmulator() {
         String fingerprint = android.os.Build.FINGERPRINT.toLowerCase(java.util.Locale.ROOT);

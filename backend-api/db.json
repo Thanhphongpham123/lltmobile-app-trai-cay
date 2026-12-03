@@ -4,38 +4,55 @@
     "address": "123 Nguyễn Văn Cừ, Quận 5, TP.HCM",
     "phone": "0352847621",
     "deliveryFee": 15000,
-    "isOpen": true
+    "isOpen": false
   },
   "users": [
     {
       "name": "Admin Quản Trị",
       "email": "admin@fruit.vn",
       "phone": "0352847621",
-      "password": "admin123",
-      "role": "ADMIN"
+      "role": "ADMIN",
+      "passwordHash": "scrypt$945cc8122210b3b39d3a7bc2bae5fa30$9035551c865c0544c62ce6d8b4bcf5e7ab7bbdec1b2c2957a9fe6e3845b105d027913c374f4feb3af4df94b39f700b6bbfe6ec77779874f07b4468175eca5295"
     },
     {
       "name": "Pham Ngoc Thanh Phong",
       "email": "buu@foodapp.vn",
       "phone": "0352847621",
-      "password": "123456",
-      "role": "CUSTOMER"
+      "role": "CUSTOMER",
+      "passwordHash": "scrypt$a986c536c3b49c2a29e0881fe7c51a02$fe3987daf56b878f0b8b486f9af1f8d03be5ffdf96df170dfc62af4e8737e6becaafbb355a6a8b4ea0cae97ec1a577c46e89239e9029b05aee33ddbdb0125128"
     },
     {
       "name": "pham ngoc thanh phong",
       "email": "sphong2161857@gmail.com",
       "phone": "0352947621",
-      "password": "123456",
+      "role": "CUSTOMER",
+      "passwordHash": "scrypt$e3d8908b64001f357207de007490c7d5$913d7e43d6d9d1bcf849de2c46d9b997bebf18401a7027e39f8c13a2802cbc43fb04fafd78990780f4e790a4fee31fc0c36d8d706713b03e59b06536c499a929"
+    },
+    {
+      "firebaseUid": "asbHxE7k65Oy6aoSAjfr4aGgLem1",
+      "email": "test@gmail.com",
+      "name": "tai",
+      "phone": "001234566",
       "role": "CUSTOMER"
     }
   ],
   "fruits": [
     {
+      "id": "custom_1796320212548",
+      "name": "Xoài thái cắt sẵn",
+      "category": "Hộp cắt sẵn",
+      "price": 50000,
+      "rating": "4.0",
+      "description": "300gr xoài, kèm muối chấm",
+      "emoji": "🍇",
+      "imageUrl": "https://res.cloudinary.com/y6gmqgfd/image/upload/v1796320791/dc3tiv9dvdob7bmafkey.jpg"
+    },
+    {
       "id": "fr1",
       "name": "Hộp Xoài Cát Hòa Lộc Cắt Sẵn (400g)",
       "category": "Hộp cắt sẵn",
       "price": 45000,
-      "rating": "4.9",
+      "rating": "5.0",
       "description": "Xoài chín tới dẻo thơm hoặc xoài keo giòn chua ngọt, gọt vỏ cắt miếng sẵn, tặng kèm hũ muối tôm Tây Ninh & mắm đường.",
       "emoji": "🥭"
     },
@@ -114,26 +131,33 @@
   ],
   "orders": [
     {
+      "orderId": "#FR-4094",
+      "dateTime": "04/12/2026 - 01:10",
+      "itemsSummary": "1x Hộp Xoài Cát Hòa Lộc Cắt Sẵn (400g)\n1x Khay Trái Cây Nhiệt Đới Mix 5 Vị (600g)\n1x Xoài thái cắt sẵn",
+      "totalPrice": 185000,
+      "address": "XVJ7+76R, Trảng Dài, Đồng Nai, Việt Nam",
+      "status": "Đã thanh toán & Hoàn thành",
+      "reviewKey": "287fc9f3-6926-4c98-8d76-886c87397ed9",
+      "buyerEmail": "buu@foodapp.vn",
+      "productIds": [
+        "fr1",
+        "fr3",
+        "custom_1796320212548"
+      ]
+    },
+    {
       "orderId": "#FR-5638",
       "dateTime": "03/12/2026 - 01:09",
       "itemsSummary": "1x Tô Trái Cây Dầm Sữa Chua Hy Lạp\n1x Hộp Ổi Hồng & Mận An Phước Giòn Ngọt\n1x Hộp Xoài Cát Hòa Lộc Cắt Sẵn (400g)\n1x Khay Trái Cây Nhiệt Đới Mix 5 Vị (600g)",
       "totalPrice": 225000,
       "address": "TP. Hồ Chí Minh",
-      "status": "Đã thanh toán QR (FC3819)"
+      "status": "Đã thanh toán & Hoàn thành"
     },
     {
       "orderId": "#FR-2647",
       "dateTime": "03/12/2026 - 00:42",
       "itemsSummary": "1x Khay Trái Cây Nhiệt Đới Mix 5 Vị (600g)\n1x Hộp Dâu Tây Đà Lạt & Nho Xanh (350g)\n1x Hộp Kiwi Vàng & Táo Envy Cắt Sẵn (400g)\n2x Hộp Xoài Cát Hòa Lộc Cắt Sẵn (400g)\n1x Hộp Dưa Hấu Không Hạt Ướp Lạnh (450g)",
       "totalPrice": 363000,
-      "address": "TP. Hồ Chí Minh",
-      "status": "Đã thanh toán QR (FC8056)"
-    },
-    {
-      "orderId": "#FR-2825",
-      "dateTime": "27/11/2026 - 02:33",
-      "itemsSummary": "2x Hộp Ổi Hồng & Mận An Phước Giòn Ngọt\n1x Tô Trái Cây Dầm Sữa Chua Hy Lạp",
-      "totalPrice": 140000,
       "address": "TP. Hồ Chí Minh",
       "status": "Đã thanh toán & Hoàn thành"
     },
@@ -152,6 +176,31 @@
       "totalPrice": 129000,
       "address": "TP. Hồ Chí Minh",
       "status": "Hoàn thành"
+    }
+  ],
+  "productRatings": [
+    {
+      "fruitId": "custom_1796320212548",
+      "email": "buu@foodapp.vn",
+      "stars": 4
+    },
+    {
+      "fruitId": "fr1",
+      "email": "buu@foodapp.vn",
+      "orderKey": "287fc9f3-6926-4c98-8d76-886c87397ed9",
+      "stars": 5
+    },
+    {
+      "fruitId": "fr1",
+      "email": "buu@foodapp.vn",
+      "orderKey": "24603a83-f745-48f1-bf12-0cbb36222f77",
+      "stars": 5
+    },
+    {
+      "fruitId": "fr3",
+      "email": "buu@foodapp.vn",
+      "orderKey": "287fc9f3-6926-4c98-8d76-886c87397ed9",
+      "stars": 5
     }
   ]
 }

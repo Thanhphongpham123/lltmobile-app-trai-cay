@@ -13,7 +13,7 @@
         android:layout_marginStart="16dp"
         android:layout_marginTop="16dp"
         android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="Back"
+        android:contentDescription="Quay lại"
         android:padding="8dp"
         android:scaleType="fitCenter"
         android:src="@drawable/back"
@@ -33,99 +33,147 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="@id/btnBackAddFood" />
 
-    <EditText
-        android:id="@+id/edtFoodName"
-        android:layout_width="0dp"
-        android:layout_height="60dp"
-        android:layout_marginStart="24dp"
-        android:layout_marginTop="28dp"
-        android:layout_marginEnd="24dp"
-        android:background="@drawable/bg_brown_field"
-        android:hint="Tên hộp (VD: Hộp Bưởi Da Xanh Tách Sẵn)"
-        android:inputType="text"
-        android:paddingStart="20dp"
-        android:paddingEnd="20dp"
-        android:textColor="#FFFFFF"
-        android:textColorHint="#C8E6C9"
-        android:textSize="16sp"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/btnBackAddFood" />
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp"
+        app:layout_constraintTop_toBottomOf="@id/btnBackAddFood" app:layout_constraintBottom_toBottomOf="parent">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingBottom="16dp">
+            <LinearLayout
+                android:id="@+id/selectProductPhoto"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="24dp"
+                android:layout_marginTop="16dp"
+                android:orientation="vertical"
+                android:background="@drawable/bg_card_white"
+                android:clipToOutline="true"
+                android:foreground="?attr/selectableItemBackground"
+                android:focusable="true"
+                android:contentDescription="Ảnh sản phẩm, chọn từ thư viện">
 
-    <EditText
-        android:id="@+id/edtFoodCategory"
-        android:layout_width="0dp"
-        android:layout_height="60dp"
-        android:layout_marginStart="24dp"
-        android:layout_marginTop="14dp"
-        android:layout_marginEnd="24dp"
-        android:background="@drawable/bg_brown_field"
-        android:hint="Danh mục (Hộp cắt sẵn / Mix thập cẩm / Trái cây dầm)"
-        android:inputType="text"
-        android:paddingStart="20dp"
-        android:paddingEnd="20dp"
-        android:text="Hộp cắt sẵn"
-        android:textColor="#FFFFFF"
-        android:textColorHint="#C8E6C9"
-        android:textSize="16sp"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/edtFoodName" />
+                <ImageView
+                    android:id="@+id/productPreview"
+                    android:layout_width="match_parent"
+                    android:layout_height="180dp"
+                    android:scaleType="fitCenter"
+                    android:importantForAccessibility="no"
+                    android:visibility="gone" />
 
-    <EditText
-        android:id="@+id/edtFoodPrice"
-        android:layout_width="0dp"
-        android:layout_height="60dp"
-        android:layout_marginStart="24dp"
-        android:layout_marginTop="14dp"
-        android:layout_marginEnd="24dp"
-        android:background="@drawable/bg_brown_field"
-        android:hint="Giá bán VNĐ (VD: 45000)"
-        android:inputType="number"
-        android:paddingStart="20dp"
-        android:paddingEnd="20dp"
-        android:textColor="#FFFFFF"
-        android:textColorHint="#C8E6C9"
-        android:textSize="16sp"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/edtFoodCategory" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="80dp"
+                    android:gravity="center_vertical"
+                    android:padding="16dp">
 
-    <EditText
-        android:id="@+id/edtFoodDesc"
-        android:layout_width="0dp"
-        android:layout_height="100dp"
-        android:layout_marginStart="24dp"
-        android:layout_marginTop="14dp"
-        android:layout_marginEnd="24dp"
-        android:background="@drawable/bg_brown_field"
-        android:gravity="top|start"
-        android:hint="Mô tả chi tiết (khối lượng, các loại trái cây, muối chấm đi kèm...)"
-        android:inputType="textMultiLine"
-        android:padding="18dp"
-        android:textColor="#FFFFFF"
-        android:textColorHint="#C8E6C9"
-        android:textSize="16sp"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/edtFoodPrice" />
+                    <ImageView
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="@drawable/bg_food_thumb"
+                        android:padding="9dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_product_photo" />
 
-    <Button
-        android:id="@+id/btnSaveNewFood"
-        android:layout_width="0dp"
-        android:layout_height="56dp"
-        android:layout_marginStart="24dp"
-        android:layout_marginTop="24dp"
-        android:layout_marginEnd="24dp"
-        android:backgroundTint="#E65100"
-        android:text="Lưu Vào Quầy Trái Cây"
-        android:textAllCaps="false"
-        android:textColor="#FFFFFF"
-        android:textSize="18sp"
-        android:textStyle="bold"
-        app:cornerRadius="28dp"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/edtFoodDesc" />
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="14dp"
+                        android:orientation="vertical">
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Ảnh sản phẩm"
+                            android:textColor="#1B5E20"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/productPhotoAction"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="3dp"
+                            android:text="Chọn từ thư viện"
+                            android:textColor="#416239"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
 
+            <EditText
+                android:id="@+id/edtFoodName"
+                android:layout_width="match_parent"
+                android:layout_height="60dp"
+                android:layout_marginStart="24dp"
+                android:layout_marginTop="14dp"
+                android:layout_marginEnd="24dp"
+                android:background="@drawable/bg_card_white"
+                android:hint="Tên hộp (VD: Hộp Bưởi Da Xanh Tách Sẵn)"
+                android:inputType="text"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:textColor="#213A22"
+                android:textColorHint="#53664F"
+                android:textSize="16sp" />
+
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginStart="24dp" android:layout_marginTop="16dp"
+                android:labelFor="@id/categorySpinner" android:text="Loại sản phẩm"
+                android:textColor="#1B5E20" android:textStyle="bold" />
+            <Spinner android:id="@+id/categorySpinner" android:layout_width="match_parent"
+                android:layout_height="52dp" android:layout_marginHorizontal="24dp"
+                android:background="@drawable/bg_card_white" android:popupBackground="#FFFFFF"
+                android:spinnerMode="dropdown" />
+            <EditText android:id="@+id/edtFoodCategory" android:layout_width="match_parent"
+                android:layout_height="52dp" android:layout_marginHorizontal="24dp"
+                android:background="@drawable/bg_card_white" android:paddingHorizontal="16dp"
+                android:hint="Tên loại mới" android:inputType="textCapSentences"
+                android:singleLine="true" android:textColor="#1B5E20" android:visibility="gone" />
+
+            <EditText
+                android:id="@+id/edtFoodPrice"
+                android:layout_width="match_parent"
+                android:layout_height="60dp"
+                android:layout_marginStart="24dp"
+                android:layout_marginTop="14dp"
+                android:layout_marginEnd="24dp"
+                android:background="@drawable/bg_card_white"
+                android:hint="Giá bán VNĐ (VD: 45000)"
+                android:inputType="number"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:textColor="#213A22"
+                android:textColorHint="#53664F"
+                android:textSize="16sp" />
+
+            <EditText
+                android:id="@+id/edtFoodDesc"
+                android:layout_width="match_parent"
+                android:layout_height="100dp"
+                android:layout_marginStart="24dp"
+                android:layout_marginTop="14dp"
+                android:layout_marginEnd="24dp"
+                android:background="@drawable/bg_card_white"
+                android:gravity="top|start"
+                android:hint="Mô tả chi tiết (khối lượng, các loại trái cây, muối chấm đi kèm...)"
+                android:inputType="textMultiLine"
+                android:padding="18dp"
+                android:textColor="#213A22"
+                android:textColorHint="#53664F"
+                android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/btnSaveNewFood"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_marginStart="24dp"
+                android:layout_marginTop="24dp"
+                android:layout_marginEnd="24dp"
+                android:backgroundTint="#E65100"
+                android:text="Lưu Vào Quầy Trái Cây"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                app:cornerRadius="28dp" />
+        </LinearLayout>
+    </ScrollView>
 </androidx.constraintlayout.widget.ConstraintLayout>

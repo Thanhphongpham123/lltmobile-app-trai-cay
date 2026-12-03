@@ -9,6 +9,12 @@ final class FoodThumbnail {
     private FoodThumbnail() {}
 
     static void bind(FoodDataManager.FoodItem food, ImageView photo, TextView emoji) {
+        if (food.imageUrl != null && food.imageUrl.startsWith("https://")) {
+            photo.setVisibility(View.VISIBLE);
+            emoji.setVisibility(View.GONE);
+            Glide.with(photo).load(food.imageUrl).centerCrop().error(android.R.drawable.ic_menu_gallery).into(photo);
+            return;
+        }
         int fallback;
         String photoId;
         switch (food.id) {

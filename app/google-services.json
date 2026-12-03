@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "743077391918",
+    "project_id": "freshcut-478e5",
+    "storage_bucket": "freshcut-478e5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:743077391918:android:5425abb8710975611f39bf",
+        "android_client_info": {
+          "package_name": "com.example.foodappproject"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAHriXkuO_qcxshjWFUpJTRSt2CRLgfgNA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

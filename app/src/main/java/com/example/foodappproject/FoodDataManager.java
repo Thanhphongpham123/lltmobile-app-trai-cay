@@ -76,6 +76,8 @@ public class FoodDataManager {
         public String description;
         public String emoji;
 
+        public String imageUrl;
+
         public FoodItem(String id, String name, String category, int price, String rating, String description, String emoji) {
             this.id = id;
             this.name = name;
@@ -157,7 +159,7 @@ public class FoodDataManager {
             JSONArray arr = new JSONArray(json);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
-                list.add(new FoodItem(
+                FoodItem item = new FoodItem(
                         o.optString("id", "fr_" + i),
                         o.optString("name", "Hộp trái cây"),
                         o.optString("category", "Hộp cắt sẵn"),
@@ -165,7 +167,9 @@ public class FoodDataManager {
                         o.optString("rating", "4.9"),
                         o.optString("description", ""),
                         o.optString("emoji", "🍉")
-                ));
+                );
+                item.imageUrl = o.optString("imageUrl", "");
+                list.add(item);
             }
         } catch (Exception ignored) {
         }
@@ -184,6 +188,7 @@ public class FoodDataManager {
                 o.put("rating", f.rating);
                 o.put("description", f.description);
                 o.put("emoji", f.emoji);
+                o.put("imageUrl", f.imageUrl);
                 arr.put(o);
             }
             SharedPreferences prefs = context.getSharedPreferences(PREFS_FOOD, Context.MODE_PRIVATE);
@@ -192,24 +197,24 @@ public class FoodDataManager {
         }
     }
 
-    public static void addCustomFood(Context context, String name, String category, int price, String description, String emoji) {
-        String id = "custom_" + System.currentTimeMillis();
-        String finalEmoji = (emoji == null || emoji.isEmpty()) ? "🍇" : emoji;
-        List<FoodItem> foods = getAllFoods(context);
-        foods.add(0, new FoodItem(id, name, category, price, "5.0", description, finalEmoji));
-        saveAllFoods(context, foods);
-
+    // Chỉ cập nhật bộ nhớ trên máy sau khi API xác nhận sản phẩm đã được lưu.
+    static boolean publishFood(Context context, FoodItem item) {
+        com.google.gson.Gson gson = new com.google.gson.Gson();
         try {
-            JSONObject body = new JSONObject();
-            body.put("id", id);
-            body.put("name", name);
-            body.put("category", category);
-            body.put("price", price);
-            body.put("rating", "5.0");
-            body.put("description", description);
-            body.put("emoji", finalEmoji);
-            ApiClient.requestAsync("POST", "/fruits", body);
-        } catch (Exception ignored) {
+            JSONObject body = new JSONObject(gson.toJson(item));
+            ApiClient.ApiResponse response = ApiClient.requestDetailed("POST", "/fruits", body, null);
+            if (!response.isSuccess()) return false;
+            JSONObject data = response.body.optJSONObject("data");
+            if (data == null || !item.id.equals(data.optString("id"))) return false;
+            if (item.imageUrl != null && !item.imageUrl.equals(data.optString("imageUrl"))) return false;
+            FoodItem saved = gson.fromJson(data.toString(), FoodItem.class);
+            List<FoodItem> foods = getAllFoods(context);
+            foods.removeIf(food -> saved.id.equals(food.id));
+            foods.add(0, saved);
+            saveAllFoods(context, foods);
+            return true;
+        } catch (org.json.JSONException e) {
+            return false;
         }
     }
 
@@ -429,11 +434,15 @@ public class FoodDataManager {
             JSONObject body = new JSONObject();
             body.put("orderId", orderId);
             body.put("dateTime", dateTime);
+            JSONArray productIds = new JSONArray();
+            for (CartItem item : cart) productIds.put(item.food.id);
+            body.put("productIds", productIds);
             body.put("itemsSummary", sb.toString());
             body.put("totalPrice", total);
             body.put("address", address);
             body.put("status", paymentStatus);
-            ApiClient.requestAsync("POST", "/orders", body);
+            String buyerToken = AuthSessionManager.getToken(context);
+            ApiClient.executeBackground(() -> ApiClient.requestDetailed("POST", "/orders", body, buyerToken));
         } catch (Exception ignored) {
         }
 
@@ -635,11 +644,9 @@ public class FoodDataManager {
         Context appCtx = context.getApplicationContext();
         ApiClient.executeBackground(() -> {
             try {
-                JSONObject body = new JSONObject();
-                body.put("email", email == null ? "" : email.trim());
-                body.put("password", password == null ? "" : password);
-
-                ApiClient.ApiResponse res = ApiClient.requestDetailed("POST", "/auth/login", body, null);
+                String loginEmail = AuthValidator.normalizeEmail(email);
+                if ("admin".equals(loginEmail)) loginEmail = "admin@fruit.vn";
+                ApiClient.ApiResponse res = FirebaseAccount.authenticate(loginEmail, password, null, null);
                 if (res.networkError) {
                     callback.onError(res.getServerMessage("Không thể kết nối máy chủ."), true);
                     return;
@@ -757,13 +764,8 @@ public class FoodDataManager {
         Context appCtx = context.getApplicationContext();
         ApiClient.executeBackground(() -> {
             try {
-                JSONObject body = new JSONObject();
-                body.put("name", name == null ? "" : name.trim());
-                body.put("email", AuthValidator.normalizeEmail(email));
-                body.put("phone", phone == null ? "" : phone.trim());
-                body.put("password", password == null ? "" : password);
-
-                ApiClient.ApiResponse res = ApiClient.requestDetailed("POST", "/auth/register", body, null);
+                ApiClient.ApiResponse res = FirebaseAccount.authenticate(
+                        AuthValidator.normalizeEmail(email), password, name.trim(), phone.trim());
                 if (res.networkError) {
                     callback.onError(res.getServerMessage("Không thể kết nối máy chủ để đăng ký."), true);
                     return;
@@ -826,7 +828,11 @@ public class FoodDataManager {
                 body.put("currentPassword", currentPassword == null ? "" : currentPassword);
                 body.put("newPassword", newPassword == null ? "" : newPassword);
 
-                ApiClient.ApiResponse res = ApiClient.requestDetailed("PUT", "/auth/password", body, token);
+                com.google.firebase.auth.FirebaseUser firebaseUser =
+                        com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
+                ApiClient.ApiResponse res = firebaseUser != null && AuthSessionManager.getActiveEmail(appCtx).equalsIgnoreCase(firebaseUser.getEmail())
+                        ? FirebaseAccount.changePassword(firebaseUser, currentPassword, newPassword)
+                        : ApiClient.requestDetailed("PUT", "/auth/password", body, token);
                 if (res.networkError) {
                     callback.onError(res.getServerMessage("Không thể kết nối máy chủ. Mật khẩu chưa được thay đổi."), true);
                     return;
