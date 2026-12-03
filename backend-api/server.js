@@ -2,12 +2,16 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const url = require('url');
+const authService = require('./authService');
 
-const PORT = 3000;
-const DB_FILE = path.join(__dirname, 'db.json');
+const PORT = Number(process.env.PORT) || 3000;
+const DB_FILE = process.env.DB_FILE
+  ? path.resolve(process.env.DB_FILE)
+  : path.join(__dirname, 'db.json');
 
 // Bộ nhớ lưu các giao dịch QR đang chờ Ngân hàng MB Bank / Admin xác nhận
 const pendingPayments = {};
+const sessionStore = authService.createSessionStore();
 
 const DEFAULT_DB = {
   store: {
@@ -138,13 +142,21 @@ const DEFAULT_DB = {
 
 function loadDb() {
   if (!fs.existsSync(DB_FILE)) {
-    fs.writeFileSync(DB_FILE, JSON.stringify(DEFAULT_DB, null, 2), 'utf8');
-    return JSON.parse(JSON.stringify(DEFAULT_DB));
+    const seeded = JSON.parse(JSON.stringify(DEFAULT_DB));
+    authService.migrateLegacyUsers(seeded.users);
+    fs.writeFileSync(DB_FILE, JSON.stringify(seeded, null, 2), 'utf8');
+    return seeded;
   }
   try {
-    return JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+    const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+    if (authService.migrateLegacyUsers(parsed.users)) {
+      saveDb(parsed);
+    }
+    return parsed;
   } catch (e) {
-    return JSON.parse(JSON.stringify(DEFAULT_DB));
+    const fallback = JSON.parse(JSON.stringify(DEFAULT_DB));
+    authService.migrateLegacyUsers(fallback.users);
+    return fallback;
   }
 }
 
@@ -152,13 +164,23 @@ function saveDb(data) {
   fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf8');
 }
 
-function sendJson(res, statusCode, payload) {
-  res.writeHead(statusCode, {
+function sendJson(res, statusCode, payload, req) {
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type'
-  });
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+  };
+  const pathname = req ? url.parse(req.url || '').pathname || '' : '';
+  if (pathname.startsWith('/api/auth/')) {
+    const origin = req && req.headers ? req.headers.origin : '';
+    if (origin && /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?$/i.test(origin)) {
+      headers['Access-Control-Allow-Origin'] = origin;
+      headers['Vary'] = 'Origin';
+    }
+  } else {
+    headers['Access-Control-Allow-Origin'] = '*';
+  }
+  res.writeHead(statusCode, headers);
   res.end(JSON.stringify(payload, null, 2));
 }
 
@@ -412,7 +434,7 @@ const server = http.createServer(async (req, res) => {
   const method = req.method;
 
   if (method === 'OPTIONS') {
-    return sendJson(res, 200, { status: 'ok' });
+    return sendJson(res, 200, { status: 'ok' }, req);
   }
 
   // Giao diện Web Admin + Cổng Ngân Hàng MB Bank: http://localhost:3000/admin hoặc /mbbank
@@ -484,43 +506,218 @@ const server = http.createServer(async (req, res) => {
 
   if (method === 'POST' && pathname === '/api/auth/login') {
     const body = await parseBody(req);
-    const { email, password } = body;
-    if (email && (email.toLowerCase() === 'admin@fruit.vn' || email.toLowerCase() === 'admin')) {
-      if (password === 'admin123') {
-        return sendJson(res, 200, { success: true, role: 'ADMIN', name: 'Admin Quản Trị', email });
-      }
-      return sendJson(res, 401, { success: false, message: 'Sai mật khẩu Admin!' });
+    const rawEmail = typeof body.email === 'string' ? body.email.trim() : '';
+    const rawPassword = typeof body.password === 'string' ? body.password : '';
+
+    const emailErr = authService.validateEmail(rawEmail, true);
+    if (emailErr) {
+      return sendJson(res, 400, { success: false, message: emailErr }, req);
     }
-    const user = db.users.find(u => u.email.toLowerCase() === (email || '').toLowerCase());
-    if (user && user.password === password) {
-      return sendJson(res, 200, { success: true, role: 'CUSTOMER', user });
+    if (!rawPassword) {
+      return sendJson(res, 400, { success: false, message: 'Vui lòng nhập mật khẩu' }, req);
     }
-    return sendJson(res, 401, { success: false, message: 'Sai email hoặc mật khẩu!' });
+
+    const lookupEmail =
+      authService.normalizeEmail(rawEmail) === 'admin'
+        ? 'admin@fruit.vn'
+        : authService.normalizeEmail(rawEmail);
+
+    const user = db.users.find((u) => authService.normalizeEmail(u.email) === lookupEmail);
+    const check = authService.verifyPassword(rawPassword, user);
+    if (!user || !check.valid) {
+      return sendJson(
+        res,
+        401,
+        { success: false, message: 'Email hoặc mật khẩu không chính xác!' },
+        req
+      );
+    }
+
+    if (check.needsMigration) {
+      user.passwordHash = authService.hashPassword(rawPassword);
+      delete user.password;
+      saveDb(db);
+    }
+
+    const session = sessionStore.issueToken(user);
+    const safeUser = authService.sanitizeUser(user);
+    return sendJson(
+      res,
+      200,
+      {
+        success: true,
+        token: session.token,
+        expiresAt: session.expiresAt,
+        role: safeUser.role,
+        name: safeUser.name,
+        email: safeUser.email,
+        user: safeUser
+      },
+      req
+    );
   }
 
   if (method === 'POST' && pathname === '/api/auth/register') {
     const body = await parseBody(req);
-    const { name, email, phone, password } = body;
-    if (!email || !password) {
-      return sendJson(res, 400, { success: false, message: 'Thiếu email hoặc mật khẩu' });
+    const rawName = typeof body.name === 'string' ? body.name.trim() : '';
+    const rawEmail = typeof body.email === 'string' ? body.email.trim() : '';
+    const rawPhone = typeof body.phone === 'string' ? body.phone.trim() : '';
+    const rawPassword = typeof body.password === 'string' ? body.password : '';
+
+    const nameErr = authService.validateName(rawName);
+    if (nameErr) {
+      return sendJson(res, 400, { success: false, message: nameErr }, req);
     }
-    db.users = db.users.filter(u => u.email.toLowerCase() !== email.toLowerCase());
-    const newUser = { name: name || 'Khách hàng', email, phone: phone || '0352847621', password, role: 'CUSTOMER' };
+    const emailErr = authService.validateEmail(rawEmail, false);
+    if (emailErr) {
+      return sendJson(res, 400, { success: false, message: emailErr }, req);
+    }
+    const phoneErr = authService.validatePhone(rawPhone);
+    if (phoneErr) {
+      return sendJson(res, 400, { success: false, message: phoneErr }, req);
+    }
+    const passErr = authService.validatePassword(rawPassword, 'Mật khẩu');
+    if (passErr) {
+      return sendJson(res, 400, { success: false, message: passErr }, req);
+    }
+
+    const normalizedEmail = authService.normalizeEmail(rawEmail);
+    const existing = db.users.find((u) => authService.normalizeEmail(u.email) === normalizedEmail);
+    if (existing) {
+      return sendJson(
+        res,
+        409,
+        { success: false, message: 'Email này đã được đăng ký, vui lòng chọn email khác!' },
+        req
+      );
+    }
+
+    const newUser = {
+      name: rawName,
+      email: normalizedEmail,
+      phone: rawPhone,
+      passwordHash: authService.hashPassword(rawPassword),
+      role: 'CUSTOMER'
+    };
     db.users.push(newUser);
     saveDb(db);
-    return sendJson(res, 201, { success: true, user: newUser });
+
+    const session = sessionStore.issueToken(newUser);
+    const safeUser = authService.sanitizeUser(newUser);
+    return sendJson(
+      res,
+      201,
+      {
+        success: true,
+        token: session.token,
+        expiresAt: session.expiresAt,
+        role: safeUser.role,
+        user: safeUser
+      },
+      req
+    );
+  }
+
+  if (method === 'GET' && pathname === '/api/auth/me') {
+    const auth = sessionStore.verifyAuthHeader(req.headers.authorization, db.users);
+    if (!auth.ok) {
+      return sendJson(res, auth.status, { success: false, message: auth.message }, req);
+    }
+    const safeUser = authService.sanitizeUser(auth.user);
+    return sendJson(
+      res,
+      200,
+      {
+        success: true,
+        role: safeUser.role,
+        expiresAt: auth.expiresAt,
+        user: safeUser
+      },
+      req
+    );
+  }
+
+  if (method === 'POST' && pathname === '/api/auth/logout') {
+    sessionStore.revokeAuthHeader(req.headers.authorization);
+    return sendJson(res, 200, { success: true, message: 'Đã đăng xuất thành công' }, req);
   }
 
   if (method === 'PUT' && pathname === '/api/auth/password') {
+    const auth = sessionStore.verifyAuthHeader(req.headers.authorization, db.users);
+    if (!auth.ok) {
+      return sendJson(res, auth.status, { success: false, message: auth.message }, req);
+    }
+
     const body = await parseBody(req);
-    const { email, newPassword } = body;
-    db.users.forEach(u => {
-      if (!email || u.email.toLowerCase() === email.toLowerCase()) {
-        if (u.role !== 'ADMIN') u.password = newPassword;
-      }
-    });
+    const requestedEmail = typeof body.email === 'string' ? body.email.trim() : '';
+    if (requestedEmail && authService.normalizeEmail(requestedEmail) !== auth.email) {
+      return sendJson(
+        res,
+        403,
+        { success: false, message: 'Bạn chỉ được phép đổi mật khẩu của tài khoản đang đăng nhập!' },
+        req
+      );
+    }
+
+    const currentPassword =
+      typeof body.currentPassword === 'string'
+        ? body.currentPassword
+        : typeof body.oldPassword === 'string'
+          ? body.oldPassword
+          : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+    if (!currentPassword) {
+      return sendJson(
+        res,
+        400,
+        { success: false, message: 'Vui lòng nhập mật khẩu hiện tại' },
+        req
+      );
+    }
+
+    const newPassErr = authService.validatePassword(newPassword, 'Mật khẩu mới');
+    if (newPassErr) {
+      return sendJson(res, 400, { success: false, message: newPassErr }, req);
+    }
+
+    const verifyOld = authService.verifyPassword(currentPassword, auth.user);
+    if (!verifyOld.valid) {
+      return sendJson(
+        res,
+        401,
+        { success: false, message: 'Mật khẩu hiện tại không chính xác!' },
+        req
+      );
+    }
+
+    if (currentPassword === newPassword) {
+      return sendJson(
+        res,
+        400,
+        { success: false, message: 'Mật khẩu mới phải khác mật khẩu hiện tại!' },
+        req
+      );
+    }
+
+    auth.user.passwordHash = authService.hashPassword(newPassword);
+    delete auth.user.password;
     saveDb(db);
-    return sendJson(res, 200, { success: true, message: 'Đã cập nhật mật khẩu' });
+
+    // Vô hiệu hóa các phiên đăng nhập cũ và cấp token mới cho phiên hiện tại
+    sessionStore.revokeAllForEmail(auth.email, null);
+    const refreshedSession = sessionStore.issueToken(auth.user);
+    return sendJson(
+      res,
+      200,
+      {
+        success: true,
+        message: 'Đã cập nhật mật khẩu thành công!',
+        token: refreshedSession.token,
+        expiresAt: refreshedSession.expiresAt
+      },
+      req
+    );
   }
 
   if (method === 'GET' && pathname === '/api/fruits') {
@@ -622,11 +819,15 @@ const server = http.createServer(async (req, res) => {
   return sendJson(res, 404, { success: false, message: 'Endpoint không tồn tại: ' + pathname });
 });
 
-loadDb();
-server.listen(PORT, '0.0.0.0', () => {
-  console.log('====================================================');
-  console.log(`  FRESHCUT REST API + WEB ADMIN RUNNING ON PORT ${PORT}`);
-  console.log(`  Web Admin & MB Bank QR: http://localhost:${PORT}/admin`);
-  console.log(`  Android Emulator URL:   http://10.0.2.2:${PORT}/api`);
-  console.log('====================================================');
-});
+if (require.main === module) {
+  loadDb();
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log('====================================================');
+    console.log(`  FRESHCUT REST API + WEB ADMIN RUNNING ON PORT ${PORT}`);
+    console.log(`  Web Admin & MB Bank QR: http://localhost:${PORT}/admin`);
+    console.log(`  Android Emulator URL:   http://10.0.2.2:${PORT}/api`);
+    console.log('====================================================');
+  });
+}
+
+module.exports = { server, loadDb, saveDb };
