@@ -22,10 +22,8 @@ public class FoodDataManager {
     private static final String KEY_ALL_FOODS = "all_fruits_catalog_json";
     private static final String KEY_CART = "cart_fruits_json";
     private static final String KEY_ORDERS = "orders_fruits_json";
-    private static final String KEY_PASSWORD = "user_password";
     private static final String KEY_USERS_LIST = "registered_users_json";
     private static final String KEY_LAST_EMAIL = "last_login_email";
-    private static final String KEY_LAST_PASS = "last_login_pass";
 
     private static final String KEY_STORE_NAME = "store_name";
     private static final String KEY_STORE_ADDRESS = "store_address";
@@ -34,16 +32,39 @@ public class FoodDataManager {
     private static final String KEY_STORE_OPEN = "store_is_open";
     private static final String KEY_CURRENT_ROLE = "current_user_role";
 
+    public interface AuthCallback {
+        void onSuccess(String role, String message);
+        void onError(String message, boolean isNetworkError);
+    }
+
     public static void setCurrentRole(Context context, String role) {
+        String safeRole = role == null ? AuthSessionManager.ROLE_NONE : role.trim().toUpperCase(Locale.ROOT);
         context.getSharedPreferences(PREFS_FOOD, Context.MODE_PRIVATE)
                 .edit()
-                .putString(KEY_CURRENT_ROLE, role)
+                .putString(KEY_CURRENT_ROLE, safeRole)
                 .apply();
+        if (AuthSessionManager.ROLE_NONE.equals(safeRole)) {
+            logoutSession(context);
+        }
     }
 
     public static String getCurrentRole(Context context) {
-        return context.getSharedPreferences(PREFS_FOOD, Context.MODE_PRIVATE)
-                .getString(KEY_CURRENT_ROLE, "NONE");
+        if (AuthSessionManager.isLoggedIn(context)) {
+            return AuthSessionManager.getRole(context);
+        }
+        return AuthSessionManager.ROLE_NONE;
+    }
+
+    public static void logoutSession(Context context) {
+        String token = AuthSessionManager.getToken(context);
+        AuthSessionManager.clearSession(context);
+        context.getSharedPreferences(PREFS_FOOD, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_CURRENT_ROLE, AuthSessionManager.ROLE_NONE)
+                .apply();
+        if (token != null && !token.isEmpty()) {
+            ApiClient.executeBackground(() -> ApiClient.requestDetailed("POST", "/auth/logout", new JSONObject(), token));
+        }
     }
 
     public static class FoodItem {
@@ -536,21 +557,27 @@ public class FoodDataManager {
         }
     }
 
+    /**
+     * Giữ chữ ký hàm cũ để không phá tương thích, nhưng tuyệt đối không lưu hoặc trả mật khẩu plaintext.
+     */
     public static String getPassword(Context context) {
-        SharedPreferences prefs = context.getSharedPreferences(PREFS_FOOD, Context.MODE_PRIVATE);
-        return prefs.getString(KEY_PASSWORD, "123456");
+        AuthSessionManager.purgeLegacyPlaintextPasswords(context);
+        return "";
     }
 
     public static SharedPreferences currentProfile(Context context) {
-        return profileFor(context, getLastLoginEmail(context));
+        String activeEmail = AuthSessionManager.getActiveEmail(context);
+        String targetEmail = !activeEmail.isEmpty() ? activeEmail : getLastLoginEmail(context);
+        return profileFor(context, targetEmail);
     }
 
     private static SharedPreferences profileFor(Context context, String loginEmail) {
-        String account = loginEmail.trim().toLowerCase(Locale.ROOT);
+        String account = AuthValidator.normalizeEmail(loginEmail);
         SharedPreferences profile = context.getSharedPreferences(
                 profile_activity.PREFS_NAME + ":" + account, Context.MODE_PRIVATE);
         SharedPreferences legacy = context.getSharedPreferences(profile_activity.PREFS_NAME, Context.MODE_PRIVATE);
         if (!profile.contains(profile_activity.KEY_EMAIL)
+                && loginEmail != null
                 && loginEmail.equalsIgnoreCase(legacy.getString(profile_activity.KEY_EMAIL, ""))) {
             profile.edit()
                     .putString(profile_activity.KEY_NAME, legacy.getString(profile_activity.KEY_NAME, "Khách hàng"))
@@ -576,63 +603,315 @@ public class FoodDataManager {
         return profile;
     }
 
-    public static void setPassword(Context context, String newPassword) {
-        SharedPreferences prefs = context.getSharedPreferences(PREFS_FOOD, Context.MODE_PRIVATE);
-        prefs.edit()
-                .putString(KEY_PASSWORD, newPassword)
-                .putString(KEY_LAST_PASS, newPassword)
-                .apply();
-
-        String currentEmail = getLastLoginEmail(context);
-        updateUserPasswordByEmail(context, currentEmail, newPassword);
-
-        try {
-            JSONObject body = new JSONObject();
-            body.put("email", currentEmail);
-            body.put("newPassword", newPassword);
-            ApiClient.requestAsync("PUT", "/auth/password", body);
-        } catch (Exception ignored) {
+    private static void syncUserProfile(Context context, String email, String name, String phone, String address) {
+        if (email == null || email.trim().isEmpty()) return;
+        SharedPreferences profile = profileFor(context, email);
+        SharedPreferences.Editor editor = profile.edit();
+        if (!profile.contains(profile_activity.KEY_EMAIL)) {
+            editor.putString(profile_activity.KEY_EMAIL, AuthValidator.normalizeEmail(email));
         }
+        if (!profile.contains(profile_activity.KEY_NAME) && name != null && !name.trim().isEmpty()) {
+            editor.putString(profile_activity.KEY_NAME, name.trim());
+        }
+        if (!profile.contains(profile_activity.KEY_PHONE) && phone != null && !phone.trim().isEmpty()) {
+            editor.putString(profile_activity.KEY_PHONE, phone.trim());
+        }
+        if (!profile.contains(profile_activity.KEY_ADDRESS) && address != null && !address.trim().isEmpty()) {
+            editor.putString(profile_activity.KEY_ADDRESS, address.trim());
+        }
+        editor.apply();
     }
 
+    /**
+     * Đăng nhập xác thực trực tiếp với REST API (/api/auth/login).
+     * Chỉ cấp quyền ADMIN/CUSTOMER khi backend xác nhận thành công và cấp session token.
+     */
+    public static void loginWithServer(
+            Context context,
+            String email,
+            String password,
+            boolean rememberEmail,
+            AuthCallback callback
+    ) {
+        Context appCtx = context.getApplicationContext();
+        ApiClient.executeBackground(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("email", email == null ? "" : email.trim());
+                body.put("password", password == null ? "" : password);
+
+                ApiClient.ApiResponse res = ApiClient.requestDetailed("POST", "/auth/login", body, null);
+                if (res.networkError) {
+                    callback.onError(res.getServerMessage("Không thể kết nối máy chủ."), true);
+                    return;
+                }
+                if (!res.isSuccess() || res.body == null) {
+                    callback.onError(res.getServerMessage("Email hoặc mật khẩu không chính xác!"), false);
+                    return;
+                }
+
+                String token = res.body.optString("token", "");
+                String role = res.body.optString("role", AuthSessionManager.ROLE_CUSTOMER);
+                long expiresAt = res.body.optLong("expiresAt", 0L);
+                JSONObject userObj = res.body.optJSONObject("user");
+                String serverEmail = userObj != null
+                        ? userObj.optString("email", res.body.optString("email", email))
+                        : res.body.optString("email", email);
+                String serverName = userObj != null
+                        ? userObj.optString("name", res.body.optString("name", "Khách hàng"))
+                        : res.body.optString("name", "Khách hàng");
+                String serverPhone = userObj != null ? userObj.optString("phone", "") : "";
+                String serverAddress = userObj != null ? userObj.optString("address", "") : "";
+
+                if (token.isEmpty()) {
+                    callback.onError("Phản hồi xác thực từ máy chủ không hợp lệ.", false);
+                    return;
+                }
+
+                AuthSessionManager.saveSession(appCtx, token, serverEmail, role, expiresAt, rememberEmail);
+                appCtx.getSharedPreferences(PREFS_FOOD, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString(KEY_CURRENT_ROLE, role)
+                        .putString(KEY_LAST_EMAIL, AuthValidator.normalizeEmail(serverEmail))
+                        .apply();
+                syncUserProfile(appCtx, serverEmail, serverName, serverPhone, serverAddress);
+
+                String okMsg = AuthSessionManager.ROLE_ADMIN.equalsIgnoreCase(role)
+                        ? "Đăng nhập quyền Quản trị viên (Admin) thành công!"
+                        : "Đăng nhập tài khoản mua hàng thành công!";
+                callback.onSuccess(role, okMsg);
+            } catch (Exception e) {
+                callback.onError("Đã xảy ra lỗi khi đăng nhập. Vui lòng thử lại.", false);
+            }
+        });
+    }
+
+    /**
+     * Kiểm tra lại phiên đăng nhập hiện có với máy chủ (/api/auth/me) khi mở lại ứng dụng.
+     */
+    public static void verifySessionWithServer(Context context, AuthCallback callback) {
+        Context appCtx = context.getApplicationContext();
+        String token = AuthSessionManager.getToken(appCtx);
+        if (token.isEmpty() || !AuthSessionManager.isLoggedIn(appCtx)) {
+            callback.onError("Chưa đăng nhập", false);
+            return;
+        }
+        ApiClient.executeBackground(() -> {
+            ApiClient.ApiResponse res = ApiClient.requestDetailed("GET", "/auth/me", null, token);
+            if (res.networkError) {
+                callback.onError("Không thể kết nối máy chủ để xác minh phiên đăng nhập.", true);
+                return;
+            }
+            if (!res.isSuccess() || res.body == null) {
+                AuthSessionManager.clearSession(appCtx);
+                appCtx.getSharedPreferences(PREFS_FOOD, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString(KEY_CURRENT_ROLE, AuthSessionManager.ROLE_NONE)
+                        .apply();
+                callback.onError(res.getServerMessage("Phiên đăng nhập đã hết hạn."), false);
+                return;
+            }
+            String serverRole = res.body.optString("role", AuthSessionManager.ROLE_CUSTOMER);
+            long serverExpiresAt = res.body.optLong("expiresAt", AuthSessionManager.getExpiresAt(appCtx));
+            JSONObject userObj = res.body.optJSONObject("user");
+            String serverEmail = userObj != null ? userObj.optString("email", AuthSessionManager.getActiveEmail(appCtx))
+                    : AuthSessionManager.getActiveEmail(appCtx);
+            AuthSessionManager.saveSession(
+                    appCtx,
+                    token,
+                    serverEmail,
+                    serverRole,
+                    serverExpiresAt,
+                    AuthSessionManager.isRememberEmailEnabled(appCtx)
+            );
+            appCtx.getSharedPreferences(PREFS_FOOD, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_CURRENT_ROLE, serverRole)
+                    .putString(KEY_LAST_EMAIL, AuthValidator.normalizeEmail(serverEmail))
+                    .apply();
+            if (userObj != null) {
+                syncUserProfile(
+                        appCtx,
+                        serverEmail,
+                        userObj.optString("name", ""),
+                        userObj.optString("phone", ""),
+                        userObj.optString("address", "")
+                );
+            }
+            callback.onSuccess(serverRole, "Phiên đăng nhập hợp lệ");
+        });
+    }
+
+    /**
+     * Đăng ký tài khoản khách hàng mới qua REST API (/api/auth/register).
+     * Chỉ lưu phiên và hồ sơ khi máy chủ trả về thành công (HTTP 201).
+     */
+    public static void registerWithServer(
+            Context context,
+            String name,
+            String email,
+            String phone,
+            String password,
+            boolean rememberEmail,
+            AuthCallback callback
+    ) {
+        Context appCtx = context.getApplicationContext();
+        ApiClient.executeBackground(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("name", name == null ? "" : name.trim());
+                body.put("email", AuthValidator.normalizeEmail(email));
+                body.put("phone", phone == null ? "" : phone.trim());
+                body.put("password", password == null ? "" : password);
+
+                ApiClient.ApiResponse res = ApiClient.requestDetailed("POST", "/auth/register", body, null);
+                if (res.networkError) {
+                    callback.onError(res.getServerMessage("Không thể kết nối máy chủ để đăng ký."), true);
+                    return;
+                }
+                if (!res.isSuccess() || res.body == null) {
+                    callback.onError(res.getServerMessage("Đăng ký tài khoản thất bại!"), false);
+                    return;
+                }
+
+                String token = res.body.optString("token", "");
+                String role = res.body.optString("role", AuthSessionManager.ROLE_CUSTOMER);
+                long expiresAt = res.body.optLong("expiresAt", 0L);
+                JSONObject userObj = res.body.optJSONObject("user");
+                String serverEmail = userObj != null
+                        ? userObj.optString("email", AuthValidator.normalizeEmail(email))
+                        : AuthValidator.normalizeEmail(email);
+                String serverName = userObj != null ? userObj.optString("name", name.trim()) : name.trim();
+                String serverPhone = userObj != null ? userObj.optString("phone", phone.trim()) : phone.trim();
+
+                AuthSessionManager.saveSession(appCtx, token, serverEmail, role, expiresAt, rememberEmail);
+                appCtx.getSharedPreferences(PREFS_FOOD, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString(KEY_CURRENT_ROLE, role)
+                        .putString(KEY_LAST_EMAIL, serverEmail)
+                        .apply();
+                SharedPreferences profile = profileFor(appCtx, serverEmail);
+                profile.edit()
+                        .putString(profile_activity.KEY_NAME, serverName)
+                        .putString(profile_activity.KEY_EMAIL, serverEmail)
+                        .putString(profile_activity.KEY_PHONE, serverPhone)
+                        .putString(profile_activity.KEY_ADDRESS, "")
+                        .apply();
+
+                callback.onSuccess(role, "Đăng ký tài khoản " + serverEmail + " thành công!");
+            } catch (Exception e) {
+                callback.onError("Đã xảy ra lỗi khi đăng ký. Vui lòng thử lại.", false);
+            }
+        });
+    }
+
+    /**
+     * Đổi mật khẩu tài khoản đang đăng nhập thông qua REST API (/api/auth/password) có xác thực Bearer Token
+     * và xác minh mật khẩu hiện tại trên backend.
+     */
+    public static void changePasswordWithServer(
+            Context context,
+            String currentPassword,
+            String newPassword,
+            AuthCallback callback
+    ) {
+        Context appCtx = context.getApplicationContext();
+        String token = AuthSessionManager.getToken(appCtx);
+        if (!AuthSessionManager.isLoggedIn(appCtx) || token.isEmpty()) {
+            callback.onError("Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại!", false);
+            return;
+        }
+        ApiClient.executeBackground(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("currentPassword", currentPassword == null ? "" : currentPassword);
+                body.put("newPassword", newPassword == null ? "" : newPassword);
+
+                ApiClient.ApiResponse res = ApiClient.requestDetailed("PUT", "/auth/password", body, token);
+                if (res.networkError) {
+                    callback.onError(res.getServerMessage("Không thể kết nối máy chủ. Mật khẩu chưa được thay đổi."), true);
+                    return;
+                }
+                if (!res.isSuccess() || res.body == null) {
+                    if (res.statusCode == 401 && res.getServerMessage("").toLowerCase(Locale.ROOT).contains("phiên")) {
+                        AuthSessionManager.clearSession(appCtx);
+                    }
+                    callback.onError(res.getServerMessage("Đổi mật khẩu thất bại!"), false);
+                    return;
+                }
+
+                String newToken = res.body.optString("token", "");
+                long expiresAt = res.body.optLong("expiresAt", 0L);
+                if (!newToken.isEmpty()) {
+                    AuthSessionManager.updateToken(appCtx, newToken, expiresAt);
+                }
+                AuthSessionManager.purgeLegacyPlaintextPasswords(appCtx);
+
+                callback.onSuccess(
+                        AuthSessionManager.getRole(appCtx),
+                        res.getServerMessage("Đã đổi mật khẩu thành công!")
+                );
+            } catch (Exception e) {
+                callback.onError("Đã xảy ra lỗi khi đổi mật khẩu. Vui lòng thử lại.", false);
+            }
+        });
+    }
+
+    /**
+     * Giữ chữ ký cũ cho tương thích; chỉ cập nhật hash cục bộ của tài khoản đang đăng nhập
+     * (không lưu plaintext, không gửi request thiếu mật khẩu hiện tại).
+     */
+    public static void setPassword(Context context, String newPassword) {
+        if (newPassword == null || newPassword.length() < AuthValidator.MIN_PASSWORD_LENGTH) return;
+        String currentEmail = AuthSessionManager.getActiveEmail(context);
+        if (currentEmail.isEmpty()) return;
+        updateUserPasswordHashByEmail(context, currentEmail, PasswordSecurity.hashPassword(newPassword));
+        AuthSessionManager.purgeLegacyPlaintextPasswords(context);
+    }
+
+    /**
+     * Giữ chữ ký cũ cho ProfilePersistenceTest (offline instrumented test).
+     * Không ghi đè tài khoản trùng email và luôn băm mật khẩu bằng PasswordSecurity (không lưu plaintext).
+     */
     public static void registerAccount(Context context, String name, String email, String phone, String password) {
+        String normalizedEmail = AuthValidator.normalizeEmail(email);
+        if (normalizedEmail.isEmpty() || password == null || password.isEmpty()) return;
+
         SharedPreferences prefs = context.getSharedPreferences(PREFS_FOOD, Context.MODE_PRIVATE);
         String usersJson = prefs.getString(KEY_USERS_LIST, "[]");
         try {
             JSONArray arr = new JSONArray(usersJson);
-            JSONArray newArr = new JSONArray();
             for (int i = 0; i < arr.length(); i++) {
-                JSONObject u = arr.getJSONObject(i);
-                if (!u.optString("email").equalsIgnoreCase(email)) {
-                    newArr.put(u);
+                JSONObject existing = arr.getJSONObject(i);
+                if (normalizedEmail.equalsIgnoreCase(existing.optString("email", ""))) {
+                    // Không ghi đè tài khoản đã tồn tại
+                    return;
                 }
             }
             JSONObject userObj = new JSONObject();
-            userObj.put("name", name);
-            userObj.put("email", email);
-            userObj.put("phone", phone);
-            userObj.put("password", password);
-            newArr.put(userObj);
+            userObj.put("name", name == null ? "Khách hàng" : name.trim());
+            userObj.put("email", normalizedEmail);
+            userObj.put("phone", phone == null ? "" : phone.trim());
+            userObj.put("passwordHash", PasswordSecurity.hashPassword(password));
+            arr.put(userObj);
 
             prefs.edit()
-                    .putString(KEY_USERS_LIST, newArr.toString())
-                    .putString(KEY_PASSWORD, password)
-                    .putString(KEY_LAST_EMAIL, email)
-                    .putString(KEY_LAST_PASS, password)
+                    .putString(KEY_USERS_LIST, arr.toString())
+                    .putString(KEY_LAST_EMAIL, normalizedEmail)
                     .apply();
-
-            ApiClient.requestAsync("POST", "/auth/register", userObj);
+            AuthSessionManager.saveSession(context, "", normalizedEmail, AuthSessionManager.ROLE_CUSTOMER, 0L, true);
         } catch (Exception ignored) {
         }
     }
 
+    /**
+     * Giữ chữ ký cũ cho ProfilePersistenceTest (offline instrumented test).
+     * Loại bỏ hoàn toàn cơ chế fallback chấp nhận mật khẩu mặc định "123456" hay email chưa đăng ký.
+     */
     public static boolean authenticateCustomer(Context context, String email, String password) {
-        try {
-            JSONObject loginBody = new JSONObject();
-            loginBody.put("email", email);
-            loginBody.put("password", password);
-            ApiClient.requestAsync("POST", "/auth/login", loginBody);
-        } catch (Exception ignored) {
+        String normalizedEmail = AuthValidator.normalizeEmail(email);
+        if (normalizedEmail.isEmpty() || password == null || password.isEmpty()) {
+            return false;
         }
 
         SharedPreferences prefs = context.getSharedPreferences(PREFS_FOOD, Context.MODE_PRIVATE);
@@ -641,54 +920,44 @@ public class FoodDataManager {
             JSONArray arr = new JSONArray(usersJson);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject u = arr.getJSONObject(i);
-                if (u.optString("email").equalsIgnoreCase(email)) {
-                    if (u.optString("password").equals(password)) {
-                        SharedPreferences profile = profileFor(context, email);
-                        if (!profile.contains(profile_activity.KEY_EMAIL)) {
-                            profile.edit()
-                                    .putString(profile_activity.KEY_NAME, u.optString("name", "Khách hàng"))
-                                    .putString(profile_activity.KEY_EMAIL, email)
-                                    .putString(profile_activity.KEY_PHONE, u.optString("phone", ""))
-                                    .apply();
-                        }
-                        prefs.edit()
-                                .putString(KEY_PASSWORD, password)
-                                .putString(KEY_LAST_EMAIL, email)
-                                .putString(KEY_LAST_PASS, password)
-                                .apply();
-                        return true;
-                    } else {
+                if (normalizedEmail.equalsIgnoreCase(u.optString("email", ""))) {
+                    String storedHash = u.optString("passwordHash", "");
+                    boolean matched = !storedHash.isEmpty()
+                            && PasswordSecurity.verifyPassword(password, storedHash);
+                    if (!matched) {
                         return false;
                     }
+                    syncUserProfile(
+                            context,
+                            normalizedEmail,
+                            u.optString("name", "Khách hàng"),
+                            u.optString("phone", ""),
+                            ""
+                    );
+                    prefs.edit()
+                            .putString(KEY_LAST_EMAIL, normalizedEmail)
+                            .putString(KEY_CURRENT_ROLE, AuthSessionManager.ROLE_CUSTOMER)
+                            .apply();
+                    AuthSessionManager.saveSession(context, "", normalizedEmail, AuthSessionManager.ROLE_CUSTOMER, 0L, true);
+                    return true;
                 }
             }
         } catch (Exception ignored) {
-        }
-
-        String savedDefaultPass = getPassword(context);
-        if (password.equals(savedDefaultPass) || password.equals("123456")) {
-            SharedPreferences profile = profileFor(context, email);
-            if (!profile.contains(profile_activity.KEY_EMAIL)) {
-                profile.edit().putString(profile_activity.KEY_EMAIL, email).apply();
-            }
-            prefs.edit()
-                    .putString(KEY_LAST_EMAIL, email)
-                    .putString(KEY_LAST_PASS, password)
-                    .apply();
-            return true;
         }
         return false;
     }
 
-    private static void updateUserPasswordByEmail(Context context, String email, String newPass) {
+    private static void updateUserPasswordHashByEmail(Context context, String email, String newHash) {
+        String normalizedEmail = AuthValidator.normalizeEmail(email);
         SharedPreferences prefs = context.getSharedPreferences(PREFS_FOOD, Context.MODE_PRIVATE);
         String usersJson = prefs.getString(KEY_USERS_LIST, "[]");
         try {
             JSONArray arr = new JSONArray(usersJson);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject u = arr.getJSONObject(i);
-                if (u.optString("email").equalsIgnoreCase(email)) {
-                    u.put("password", newPass);
+                if (normalizedEmail.equalsIgnoreCase(u.optString("email", ""))) {
+                    u.remove("password");
+                    u.put("passwordHash", newHash);
                 }
             }
             prefs.edit().putString(KEY_USERS_LIST, arr.toString()).apply();
@@ -697,13 +966,24 @@ public class FoodDataManager {
     }
 
     public static String getLastLoginEmail(Context context) {
+        String active = AuthSessionManager.getActiveEmail(context);
+        if (!active.isEmpty()) {
+            return active;
+        }
+        String remembered = AuthSessionManager.getRememberedEmail(context);
+        if (!remembered.isEmpty()) {
+            return remembered;
+        }
         SharedPreferences prefs = context.getSharedPreferences(PREFS_FOOD, Context.MODE_PRIVATE);
         return prefs.getString(KEY_LAST_EMAIL, "buu@foodapp.vn");
     }
 
+    /**
+     * Tuyệt đối không lưu và không tự động điền mật khẩu plaintext.
+     */
     public static String getLastLoginPass(Context context) {
-        SharedPreferences prefs = context.getSharedPreferences(PREFS_FOOD, Context.MODE_PRIVATE);
-        return prefs.getString(KEY_LAST_PASS, "123456");
+        AuthSessionManager.purgeLegacyPlaintextPasswords(context);
+        return "";
     }
 
     public static void setupBottomNav(Activity activity, String activeTab) {
