@@ -5,6 +5,8 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -22,11 +24,15 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
 import java.util.List;
 
 public class admin_activity extends AppCompatActivity {
 
-    private int activeTab = 0; // 0 = Orders, 1 = Products, 2 = Store
+    private int activeTab = 0; // 0 = Orders & Pending QR, 1 = Products, 2 = Store
 
     private TextView tvAdminStoreSubtitle;
     private TextView tvAdminRevenue;
@@ -37,6 +43,11 @@ public class admin_activity extends AppCompatActivity {
     private Button btnAdminTabProducts;
     private Button btnAdminTabStore;
     private LinearLayout llAdminContent;
+
+    private final List<JSONObject> pendingQrList = new ArrayList<>();
+    private final Handler pollHandler = new Handler(Looper.getMainLooper());
+    private Runnable pollRunnable;
+    private boolean isPolling = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -88,6 +99,73 @@ public class admin_activity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         refreshDashboard();
+        startPollingLiveQrAndOrders();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        stopPolling();
+    }
+
+    private void startPollingLiveQrAndOrders() {
+        stopPolling();
+        isPolling = true;
+        pollRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (!isPolling) return;
+                new Thread(() -> {
+                    boolean changed = false;
+                    JSONObject payRes = ApiClient.requestSync("GET", "/payments", null);
+                    List<JSONObject> freshPending = new ArrayList<>();
+                    if (payRes != null && payRes.optBoolean("success", false)) {
+                        JSONArray arr = payRes.optJSONArray("data");
+                        if (arr != null) {
+                            for (int i = 0; i < arr.length(); i++) {
+                                JSONObject tx = arr.optJSONObject(i);
+                                if (tx != null && "PENDING".equalsIgnoreCase(tx.optString("status"))) {
+                                    freshPending.add(tx);
+                                }
+                            }
+                        }
+                    }
+                    if (freshPending.size() != pendingQrList.size()) {
+                        changed = true;
+                    }
+                    synchronized (pendingQrList) {
+                        pendingQrList.clear();
+                        pendingQrList.addAll(freshPending);
+                    }
+
+                    final boolean shouldRefreshUi = changed;
+                    FoodDataManager.syncOrdersFromServer(admin_activity.this, () -> runOnUiThread(() -> {
+                        if (isPolling && activeTab == 0) {
+                            refreshDashboard();
+                        }
+                    }));
+
+                    if (shouldRefreshUi) {
+                        runOnUiThread(() -> {
+                            if (isPolling && activeTab == 0) {
+                                refreshDashboard();
+                            }
+                        });
+                    }
+                    if (isPolling) {
+                        pollHandler.postDelayed(pollRunnable, 2500);
+                    }
+                }).start();
+            }
+        };
+        pollHandler.post(pollRunnable);
+    }
+
+    private void stopPolling() {
+        isPolling = false;
+        if (pollRunnable != null) {
+            pollHandler.removeCallbacks(pollRunnable);
+        }
     }
 
     private void selectTab(int tabIndex) {
@@ -106,7 +184,7 @@ public class admin_activity extends AppCompatActivity {
 
         String storeName = FoodDataManager.getStoreName(this);
         boolean isOpen = FoodDataManager.isStoreOpen(this);
-        tvAdminStoreSubtitle.setText(storeName + " • " + (isOpen ? "🟢 Đang mở cửa" : "🔴 Đang đóng cửa"));
+        tvAdminStoreSubtitle.setText(storeName + " • " + (isOpen ? "Đang mở cửa" : "Đang đóng cửa"));
 
         tvAdminRevenue.setText(FoodDataManager.formatCurrency(revenue));
         tvAdminOrdersCount.setText(orders.size() + " đơn");
@@ -130,12 +208,81 @@ public class admin_activity extends AppCompatActivity {
         btn.setTextColor(selected ? Color.WHITE : Color.parseColor("#1B5E20"));
     }
 
-    // ==================== TAB 1: QUẢN LÝ ĐƠN HÀNG ====================
+    // ==================== TAB 1: DUYỆT THANH TOÁN QR & QUẢN LÝ ĐƠN HÀNG ====================
     private void renderOrdersManagement(List<FoodDataManager.OrderRecord> orders) {
         llAdminContent.removeAllViews();
 
+        // 1. Mục Duyệt Thanh Toán QR đang chờ từ máy khách (nếu có)
+        List<JSONObject> pendingCopy;
+        synchronized (pendingQrList) {
+            pendingCopy = new ArrayList<>(pendingQrList);
+        }
+
+        if (!pendingCopy.isEmpty()) {
+            TextView qrHeader = new TextView(this);
+            qrHeader.setText("THANH TOÁN QR CHỜ DUYỆT (" + pendingCopy.size() + ")");
+            qrHeader.setTextSize(14f);
+            qrHeader.setTypeface(null, Typeface.BOLD);
+            qrHeader.setTextColor(Color.parseColor("#E65100"));
+            qrHeader.setPadding(dp(4), dp(2), dp(4), dp(8));
+            llAdminContent.addView(qrHeader);
+
+            for (JSONObject tx : pendingCopy) {
+                String txCode = tx.optString("txCode");
+                int amount = tx.optInt("amount", 0);
+                String customerName = tx.optString("customerName", "Khách mua hàng");
+                String itemsSummary = tx.optString("itemsSummary", "");
+
+                LinearLayout qrCard = new LinearLayout(this);
+                qrCard.setOrientation(LinearLayout.VERTICAL);
+                qrCard.setBackgroundResource(R.drawable.bg_food_thumb);
+                qrCard.setPadding(dp(14), dp(14), dp(14), dp(14));
+
+                LinearLayout.LayoutParams qrLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                );
+                qrLp.bottomMargin = dp(12);
+                qrCard.setLayoutParams(qrLp);
+
+                TextView tvTxTitle = new TextView(this);
+                tvTxTitle.setText("Mã VietQR: " + txCode + "  •  +" + FoodDataManager.formatCurrency(amount));
+                tvTxTitle.setTextSize(16f);
+                tvTxTitle.setTypeface(null, Typeface.BOLD);
+                tvTxTitle.setTextColor(Color.parseColor("#1B5E20"));
+                qrCard.addView(tvTxTitle);
+
+                TextView tvTxDesc = new TextView(this);
+                tvTxDesc.setText("Khách hàng: " + customerName + (itemsSummary.isEmpty() ? "" : "\n" + itemsSummary));
+                tvTxDesc.setTextSize(13.5f);
+                tvTxDesc.setTextColor(Color.parseColor("#33691E"));
+                tvTxDesc.setPadding(0, dp(4), 0, dp(10));
+                qrCard.addView(tvTxDesc);
+
+                Button btnAcceptQr = new Button(this);
+                btnAcceptQr.setText("Xác Nhận Đã Nhận Tiền QR (+" + FoodDataManager.formatCurrency(amount) + ")");
+                btnAcceptQr.setAllCaps(false);
+                btnAcceptQr.setTextSize(14f);
+                btnAcceptQr.setTypeface(null, Typeface.BOLD);
+                btnAcceptQr.setTextColor(Color.WHITE);
+                btnAcceptQr.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#2E7D32")));
+                btnAcceptQr.setOnClickListener(v -> {
+                    ApiClient.requestAsync("POST", "/payments/" + ApiClient.encodePath(txCode) + "/confirm", null);
+                    synchronized (pendingQrList) {
+                        pendingQrList.remove(tx);
+                    }
+                    Toast.makeText(this, "Đã duyệt thanh toán QR " + txCode, Toast.LENGTH_SHORT).show();
+                    refreshDashboard();
+                });
+                qrCard.addView(btnAcceptQr);
+
+                llAdminContent.addView(qrCard);
+            }
+        }
+
+        // 2. Danh sách đơn hàng đã tạo
         TextView header = new TextView(this);
-        header.setText("📋 DANH SÁCH ĐƠN ĐẶT HÀNG (" + orders.size() + ")");
+        header.setText("DANH SÁCH ĐƠN ĐẶT HÀNG (" + orders.size() + ")");
         header.setTextSize(14f);
         header.setTypeface(null, Typeface.BOLD);
         header.setTextColor(Color.parseColor("#1B5E20"));
@@ -190,7 +337,7 @@ public class admin_activity extends AppCompatActivity {
             card.addView(topRow);
 
             TextView tvMeta = new TextView(this);
-            tvMeta.setText("🕒 " + order.dateTime + "\n📍 Giao tới: " + order.address);
+            tvMeta.setText("Thời gian: " + order.dateTime + "\nGiao tới: " + order.address);
             tvMeta.setTextSize(13f);
             tvMeta.setTextColor(Color.parseColor("#558B2F"));
             tvMeta.setPadding(0, dp(6), 0, dp(6));
@@ -210,11 +357,10 @@ public class admin_activity extends AppCompatActivity {
             tvTotal.setPadding(0, dp(8), 0, dp(10));
             card.addView(tvTotal);
 
-            // Hàng nút thao tác của Admin cho từng đơn hàng
             LinearLayout actionRow = new LinearLayout(this);
             actionRow.setOrientation(LinearLayout.HORIZONTAL);
 
-            Button btnApprove = createActionButton("🚚 Giao lạnh", "#0288D1");
+            Button btnApprove = createActionButton("Giao lạnh", "#0288D1");
             btnApprove.setOnClickListener(v -> {
                 FoodDataManager.updateOrderStatus(this, order.orderId, "Đang giao lạnh");
                 Toast.makeText(this, "Đã chuyển đơn " + order.orderId + " sang Đang giao lạnh", Toast.LENGTH_SHORT).show();
@@ -222,7 +368,7 @@ public class admin_activity extends AppCompatActivity {
             });
             actionRow.addView(btnApprove);
 
-            Button btnComplete = createActionButton("✅ Hoàn thành", "#2E7D32");
+            Button btnComplete = createActionButton("Hoàn thành", "#2E7D32");
             btnComplete.setOnClickListener(v -> {
                 FoodDataManager.updateOrderStatus(this, order.orderId, "Đã thanh toán & Hoàn thành");
                 Toast.makeText(this, "Đã hoàn thành đơn " + order.orderId, Toast.LENGTH_SHORT).show();
@@ -230,7 +376,7 @@ public class admin_activity extends AppCompatActivity {
             });
             actionRow.addView(btnComplete);
 
-            Button btnCancel = createActionButton("❌ Hủy", "#D32F2F");
+            Button btnCancel = createActionButton("Hủy", "#D32F2F");
             btnCancel.setOnClickListener(v -> {
                 FoodDataManager.updateOrderStatus(this, order.orderId, "Đã hủy");
                 Toast.makeText(this, "Đã hủy đơn " + order.orderId, Toast.LENGTH_SHORT).show();
@@ -238,8 +384,8 @@ public class admin_activity extends AppCompatActivity {
             });
             actionRow.addView(btnCancel);
 
-            Button btnDelete = createActionButton("🗑️", "#757575");
-            LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(dp(44), dp(36));
+            Button btnDelete = createActionButton("Xóa", "#757575");
+            LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(dp(48), dp(36));
             btnDelete.setLayoutParams(delLp);
             btnDelete.setOnClickListener(v -> {
                 FoodDataManager.deleteOrder(this, order.orderId);
@@ -273,7 +419,7 @@ public class admin_activity extends AppCompatActivity {
         llAdminContent.removeAllViews();
 
         Button btnAddNew = new Button(this);
-        btnAddNew.setText("➕ Thêm Hộp Trái Cây Mới Vào Cửa Hàng");
+        btnAddNew.setText("+ Thêm Hộp Trái Cây Mới Vào Cửa Hàng");
         btnAddNew.setAllCaps(false);
         btnAddNew.setTextSize(15f);
         btnAddNew.setTypeface(null, Typeface.BOLD);
@@ -334,23 +480,24 @@ public class admin_activity extends AppCompatActivity {
             card.addView(infoCol);
 
             Button btnEdit = new Button(this);
-            btnEdit.setText("✏️ Sửa");
+            btnEdit.setText("Sửa");
             btnEdit.setAllCaps(false);
             btnEdit.setTextSize(12f);
             btnEdit.setTextColor(Color.WHITE);
             btnEdit.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#2E7D32")));
-            LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(dp(68), dp(38));
+            LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(dp(58), dp(38));
             editLp.setMarginEnd(dp(4));
             btnEdit.setLayoutParams(editLp);
             btnEdit.setOnClickListener(v -> showEditProductDialog(food));
             card.addView(btnEdit);
 
             Button btnDel = new Button(this);
-            btnDel.setText("🗑️");
+            btnDel.setText("Xóa");
+            btnDel.setAllCaps(false);
             btnDel.setTextSize(12f);
             btnDel.setTextColor(Color.WHITE);
             btnDel.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#D32F2F")));
-            btnDel.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(38)));
+            btnDel.setLayoutParams(new LinearLayout.LayoutParams(dp(58), dp(38)));
             btnDel.setOnClickListener(v -> {
                 new AlertDialog.Builder(this)
                         .setTitle("Xóa sản phẩm")
@@ -401,7 +548,7 @@ public class admin_activity extends AppCompatActivity {
         layout.addView(edtDesc);
 
         new AlertDialog.Builder(this)
-                .setTitle("✏️ Chỉnh Sửa Sản Phẩm")
+                .setTitle("Chỉnh Sửa Sản Phẩm")
                 .setView(layout)
                 .setPositiveButton("Lưu Thay Đổi", (d, w) -> {
                     String name = edtName.getText().toString().trim();
@@ -433,7 +580,7 @@ public class admin_activity extends AppCompatActivity {
         card.setPadding(dp(18), dp(18), dp(18), dp(18));
 
         TextView title = new TextView(this);
-        title.setText("🏪 CẤU HÌNH THÔNG TIN CỬA HÀNG");
+        title.setText("CẤU HÌNH THÔNG TIN CỬA HÀNG");
         title.setTextSize(16f);
         title.setTypeface(null, Typeface.BOLD);
         title.setTextColor(Color.parseColor("#1B5E20"));
@@ -458,7 +605,7 @@ public class admin_activity extends AppCompatActivity {
         card.addView(edtFee);
 
         CheckBox cbOpen = new CheckBox(this);
-        cbOpen.setText("🟢 Cửa hàng đang mở cửa nhận đơn giao lạnh");
+        cbOpen.setText("Cửa hàng đang mở cửa nhận đơn giao lạnh");
         cbOpen.setTextSize(15f);
         cbOpen.setTypeface(null, Typeface.BOLD);
         cbOpen.setTextColor(Color.parseColor("#1B5E20"));
@@ -467,7 +614,7 @@ public class admin_activity extends AppCompatActivity {
         card.addView(cbOpen);
 
         Button btnSaveStore = new Button(this);
-        btnSaveStore.setText("💾 Lưu Cài Đặt Cửa Hàng");
+        btnSaveStore.setText("Lưu Cài Đặt Cửa Hàng");
         btnSaveStore.setAllCaps(false);
         btnSaveStore.setTextSize(16f);
         btnSaveStore.setTypeface(null, Typeface.BOLD);
@@ -502,7 +649,7 @@ public class admin_activity extends AppCompatActivity {
         card.addView(btnSaveStore);
 
         Button btnLogoutAdmin = new Button(this);
-        btnLogoutAdmin.setText("🚪 Đăng Xuất Tài Khoản Admin");
+        btnLogoutAdmin.setText("Đăng Xuất Tài Khoản Admin");
         btnLogoutAdmin.setAllCaps(false);
         btnLogoutAdmin.setTextSize(15f);
         btnLogoutAdmin.setTypeface(null, Typeface.BOLD);
@@ -515,6 +662,7 @@ public class admin_activity extends AppCompatActivity {
         outLp.topMargin = dp(10);
         btnLogoutAdmin.setLayoutParams(outLp);
         btnLogoutAdmin.setOnClickListener(v -> {
+            FoodDataManager.setCurrentRole(this, "NONE");
             Intent i = new Intent(admin_activity.this, login_activity.class);
             i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
             startActivity(i);

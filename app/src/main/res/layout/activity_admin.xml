@@ -28,7 +28,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="🛠️ QUẢN TRỊ ADMIN"
+                android:text="QUẢN TRỊ ADMIN"
                 android:textColor="#1B5E20"
                 android:textSize="21sp"
                 android:textStyle="bold" />
@@ -37,7 +37,7 @@
                 android:id="@+id/tvAdminStoreSubtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Quán Trái Cây Cắt Sẵn FreshCut • 🟢 Đang mở"
+                android:text="Quán Trái Cây Cắt Sẵn FreshCut • Đang mở"
                 android:textColor="#33691E"
                 android:textSize="13sp" />
         </LinearLayout>
@@ -49,7 +49,7 @@
             android:backgroundTint="#D32F2F"
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
-            android:text="🚪 Đăng xuất"
+            android:text="Đăng xuất"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
             android:textSize="13sp"
@@ -81,7 +81,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="💰 Doanh thu"
+                android:text="Doanh thu"
                 android:textColor="#33691E"
                 android:textSize="12sp" />
 
@@ -110,7 +110,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="📦 Đơn hàng"
+                android:text="Đơn hàng"
                 android:textColor="#33691E"
                 android:textSize="12sp" />
 
@@ -137,7 +137,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="🍉 Sản phẩm"
+                android:text="Sản phẩm"
                 android:textColor="#33691E"
                 android:textSize="12sp" />
 
@@ -174,7 +174,7 @@
             android:paddingStart="4dp"
             android:paddingEnd="4dp"
             android:singleLine="true"
-            android:text="📦 Đơn hàng"
+            android:text="Đơn hàng"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
             android:textSize="13sp"
@@ -192,7 +192,7 @@
             android:paddingStart="4dp"
             android:paddingEnd="4dp"
             android:singleLine="true"
-            android:text="🍉 Sản phẩm"
+            android:text="Sản phẩm"
             android:textAllCaps="false"
             android:textColor="#1B5E20"
             android:textSize="13sp"
@@ -209,7 +209,7 @@
             android:paddingStart="4dp"
             android:paddingEnd="4dp"
             android:singleLine="true"
-            android:text="🏪 Cửa hàng"
+            android:text="Cửa hàng"
             android:textAllCaps="false"
             android:textColor="#1B5E20"
             android:textSize="13sp"

@@ -51,14 +51,14 @@ public class history_activity extends AppCompatActivity {
             card.setLayoutParams(lp);
 
             TextView tvTitle = new TextView(this);
-            tvTitle.setText("🍉 Đơn " + order.orderId + "  •  " + order.status);
+            tvTitle.setText("Đơn " + order.orderId + "  •  " + order.status);
             tvTitle.setTextSize(16f);
             tvTitle.setTypeface(null, Typeface.BOLD);
             tvTitle.setTextColor(Color.parseColor("#1B5E20"));
             card.addView(tvTitle);
 
             TextView tvDate = new TextView(this);
-            tvDate.setText("🕒 " + order.dateTime + "  |  📍 " + order.address);
+            tvDate.setText(order.dateTime + "  |  " + order.address);
             tvDate.setTextSize(13f);
             tvDate.setTextColor(Color.parseColor("#558B2F"));
             tvDate.setPadding(0, 6, 0, 10);
