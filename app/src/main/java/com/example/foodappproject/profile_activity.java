@@ -25,7 +25,6 @@ public class profile_activity extends AppCompatActivity {
     public static final String DEFAULT_NAME = "Khách hàng";
 
     private TextView tvProfileName;
-    private TextView tvProfileInfo;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -40,7 +39,6 @@ public class profile_activity extends AppCompatActivity {
         });
 
         tvProfileName = findViewById(R.id.tvProfileName);
-        tvProfileInfo = findViewById(R.id.tvProfileInfo);
 
         Button btnEditProfile = findViewById(R.id.MovetoEditProfile);
         btnEditProfile.setOnClickListener(v -> {
@@ -90,9 +88,12 @@ public class profile_activity extends AppCompatActivity {
                 .circleCrop().placeholder(R.drawable.user).error(R.drawable.user)
                 .into((android.widget.ImageView) findViewById(R.id.imgAvatar));
         tvProfileName.setText(name);
-        tvProfileInfo.setText("Email: " + valueOrMissing(email)
-                + "\nĐiện thoại: " + valueOrMissing(phone)
-                + "\nĐịa chỉ: " + valueOrMissing(address));
+        TextView phoneView = findViewById(R.id.profilePhone);
+        TextView addressView = findViewById(R.id.profileAddress);
+        TextView emailView = findViewById(R.id.profileEmail);
+        phoneView.setText(valueOrMissing(phone));
+        addressView.setText(valueOrMissing(address));
+        emailView.setText(valueOrMissing(email));
     }
 
     private static String valueOrMissing(String value) {

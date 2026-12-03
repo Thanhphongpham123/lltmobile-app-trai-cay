@@ -26,6 +26,12 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
+import retrofit2.Retrofit;
+import retrofit2.converter.gson.GsonConverterFactory;
+
 import java.text.Normalizer;
 import java.util.LinkedHashMap;
 import com.bumptech.glide.Glide;
@@ -43,6 +49,13 @@ public class home_activity extends AppCompatActivity {
     private List<FoodDataManager.FoodItem> foods;
     private String selectedCategory = ALL_CATEGORIES;
     private String searchQuery = "";
+
+    private final FruitApi fruitApi = new Retrofit.Builder()
+            .baseUrl(ApiClient.BASE_URL + "/")
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(FruitApi.class);
+    private Call<FruitApi.FruitResponse> fruitRequest;
 
     private TextView tvHomeGreeting;
     private Button btnTopCart;
@@ -116,7 +129,52 @@ public class home_activity extends AppCompatActivity {
         TextView storeStatus = findViewById(R.id.tvStoreStatus);
         storeStatus.setText(isOpen ? "Đang mở cửa" : "Quầy tạm nghỉ");
         updateCartBadge();
-        foods = FoodDataManager.getAllFoods(this);
+        // Hiển thị dữ liệu trên máy ngay cả khi chưa có phản hồi từ server.
+        showFoods(FoodDataManager.getAllFoods(this));
+        loadFoodsFromServer();
+    }
+
+    private void loadFoodsFromServer() {
+        fruitRequest = fruitApi.getFruits();
+        fruitRequest.enqueue(new Callback<FruitApi.FruitResponse>() {
+            @Override
+            public void onResponse(Call<FruitApi.FruitResponse> call, Response<FruitApi.FruitResponse> response) {
+                if (call.isCanceled()) return;
+                FruitApi.FruitResponse body = response.body();
+                if (!response.isSuccessful() || body == null || !body.success || body.data == null) {
+                    showOfflineNotice();
+                    return;
+                }
+                for (FoodDataManager.FoodItem item : body.data) {
+                    if (item == null || item.id == null || item.name == null || item.category == null) {
+                        showOfflineNotice();
+                        return;
+                    }
+                }
+                FoodDataManager.saveAllFoods(home_activity.this, body.data);
+                showFoods(body.data);
+            }
+
+            @Override
+            public void onFailure(Call<FruitApi.FruitResponse> call, Throwable error) {
+                if (!call.isCanceled()) showOfflineNotice();
+            }
+        });
+    }
+
+    private void showOfflineNotice() {
+        Toast.makeText(this, "Chưa tải được sản phẩm mới. Đang hiển thị danh sách trên máy.",
+                Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    protected void onPause() {
+        if (fruitRequest != null) fruitRequest.cancel();
+        super.onPause();
+    }
+
+    private void showFoods(List<FoodDataManager.FoodItem> items) {
+        foods = items;
         categories.clear();
         categories.put(ALL_CATEGORIES, "Tất cả");
         for (FoodDataManager.FoodItem food : foods) {
@@ -144,7 +202,7 @@ public class home_activity extends AppCompatActivity {
 
     private void updateCartBadge() {
         int count = FoodDataManager.getCartTotalCount(this);
-        btnTopCart.setText(String.valueOf(count));
+        btnTopCart.setText(getString(R.string.shop_cart_label, count));
         btnTopCart.setContentDescription(getString(R.string.shop_cart_count, count));
     }
 

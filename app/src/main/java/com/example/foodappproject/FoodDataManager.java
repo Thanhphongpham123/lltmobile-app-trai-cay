@@ -144,7 +144,6 @@ public class FoodDataManager {
     }
 
     public static List<FoodItem> getAllFoods(Context context) {
-        ApiClient.requestAsync("GET", "/fruits", null);
 
         SharedPreferences prefs = context.getSharedPreferences(PREFS_FOOD, Context.MODE_PRIVATE);
         String json = prefs.getString(KEY_ALL_FOODS, "");
@@ -857,10 +856,6 @@ public class FoodDataManager {
         });
     }
 
-    /**
-     * Giữ chữ ký cũ cho tương thích; chỉ cập nhật hash cục bộ của tài khoản đang đăng nhập
-     * (không lưu plaintext, không gửi request thiếu mật khẩu hiện tại).
-     */
     public static void setPassword(Context context, String newPassword) {
         if (newPassword == null || newPassword.length() < AuthValidator.MIN_PASSWORD_LENGTH) return;
         String currentEmail = AuthSessionManager.getActiveEmail(context);
@@ -869,10 +864,7 @@ public class FoodDataManager {
         AuthSessionManager.purgeLegacyPlaintextPasswords(context);
     }
 
-    /**
-     * Giữ chữ ký cũ cho ProfilePersistenceTest (offline instrumented test).
-     * Không ghi đè tài khoản trùng email và luôn băm mật khẩu bằng PasswordSecurity (không lưu plaintext).
-     */
+
     public static void registerAccount(Context context, String name, String email, String phone, String password) {
         String normalizedEmail = AuthValidator.normalizeEmail(email);
         if (normalizedEmail.isEmpty() || password == null || password.isEmpty()) return;
@@ -904,10 +896,7 @@ public class FoodDataManager {
         }
     }
 
-    /**
-     * Giữ chữ ký cũ cho ProfilePersistenceTest (offline instrumented test).
-     * Loại bỏ hoàn toàn cơ chế fallback chấp nhận mật khẩu mặc định "123456" hay email chưa đăng ký.
-     */
+
     public static boolean authenticateCustomer(Context context, String email, String password) {
         String normalizedEmail = AuthValidator.normalizeEmail(email);
         if (normalizedEmail.isEmpty() || password == null || password.isEmpty()) {
@@ -979,7 +968,7 @@ public class FoodDataManager {
     }
 
     /**
-     * Tuyệt đối không lưu và không tự động điền mật khẩu plaintext.
+     *không lưu và không tự động điền mật khẩu plaintext.
      */
     public static String getLastLoginPass(Context context) {
         AuthSessionManager.purgeLegacyPlaintextPasswords(context);
