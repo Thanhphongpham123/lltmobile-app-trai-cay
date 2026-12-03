@@ -4,13 +4,24 @@ const path = require('path');
 const url = require('url');
 const authService = require('./authService');
 
+const { initializeApp } = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
+const firebaseAuth = getAuth(initializeApp({ projectId: 'freshcut-478e5' }));
+
 const PORT = Number(process.env.PORT) || 3000;
 const DB_FILE = process.env.DB_FILE
   ? path.resolve(process.env.DB_FILE)
   : path.join(__dirname, 'db.json');
 
 // Bộ nhớ lưu các giao dịch QR đang chờ Ngân hàng MB Bank / Admin xác nhận
-const pendingPayments = {};
+const pendingPayments = Object.create(null);
+// Giữ giao dịch đang có khi nạp phiên bản backend mới trên máy demo.
+if (process.env.FRESHCUT_QR_HANDOFF) {
+  for (const payment of JSON.parse(process.env.FRESHCUT_QR_HANDOFF)) {
+    pendingPayments[payment.txCode] = payment;
+  }
+  delete process.env.FRESHCUT_QR_HANDOFF;
+}
 const sessionStore = authService.createSessionStore();
 
 const DEFAULT_DB = {
@@ -558,64 +569,44 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (method === 'POST' && pathname === '/api/auth/register') {
+    return sendJson(res, 410, { success: false, message: 'Cập nhật app để đăng ký qua Firebase.' }, req);
+  }
+
+  if (method === 'POST' && pathname === '/api/auth/provider') {
     const body = await parseBody(req);
-    const rawName = typeof body.name === 'string' ? body.name.trim() : '';
-    const rawEmail = typeof body.email === 'string' ? body.email.trim() : '';
-    const rawPhone = typeof body.phone === 'string' ? body.phone.trim() : '';
-    const rawPassword = typeof body.password === 'string' ? body.password : '';
+    const email = authService.normalizeEmail(body.email);
+    const legacy = loadDb().users.some(u => !u.firebaseUid && authService.normalizeEmail(u.email) === email);
+    return sendJson(res, 200, { success: true, provider: legacy ? 'legacy' : 'firebase' }, req);
+  }
 
-    const nameErr = authService.validateName(rawName);
-    if (nameErr) {
-      return sendJson(res, 400, { success: false, message: nameErr }, req);
+  if (method === 'POST' && pathname === '/api/auth/firebase') {
+    const body = await parseBody(req);
+    const match = /^Bearer (\S+)$/i.exec(req.headers.authorization || '');
+    let identity;
+    try {
+      if (match) identity = await firebaseAuth.verifyIdToken(match[1]);
+    } catch {
+      return sendJson(res, 401, { success: false, message: 'Phiên Firebase không hợp lệ.' }, req);
     }
-    const emailErr = authService.validateEmail(rawEmail, false);
-    if (emailErr) {
-      return sendJson(res, 400, { success: false, message: emailErr }, req);
+    if (!identity || !identity.email || identity.firebase.sign_in_provider !== 'password') {
+      return sendJson(res, 401, { success: false, message: 'Hãy đăng nhập bằng email và mật khẩu.' }, req);
     }
-    const phoneErr = authService.validatePhone(rawPhone);
-    if (phoneErr) {
-      return sendJson(res, 400, { success: false, message: phoneErr }, req);
+    const store = loadDb();
+    const email = authService.normalizeEmail(identity.email);
+    let user = store.users.find(u => authService.normalizeEmail(u.email) === email);
+    if (user && user.firebaseUid !== identity.uid) {
+      return sendJson(res, 409, { success: false, message: 'Email này thuộc tài khoản đã có.' }, req);
     }
-    const passErr = authService.validatePassword(rawPassword, 'Mật khẩu');
-    if (passErr) {
-      return sendJson(res, 400, { success: false, message: passErr }, req);
+    if (!user) {
+      user = { firebaseUid: identity.uid, email, name: identity.name || email,
+        phone: typeof body.phone === 'string' ? body.phone : '', role: 'CUSTOMER' };
+      store.users.push(user);
+      saveDb(store);
     }
-
-    const normalizedEmail = authService.normalizeEmail(rawEmail);
-    const existing = db.users.find((u) => authService.normalizeEmail(u.email) === normalizedEmail);
-    if (existing) {
-      return sendJson(
-        res,
-        409,
-        { success: false, message: 'Email này đã được đăng ký, vui lòng chọn email khác!' },
-        req
-      );
-    }
-
-    const newUser = {
-      name: rawName,
-      email: normalizedEmail,
-      phone: rawPhone,
-      passwordHash: authService.hashPassword(rawPassword),
-      role: 'CUSTOMER'
-    };
-    db.users.push(newUser);
-    saveDb(db);
-
-    const session = sessionStore.issueToken(newUser);
-    const safeUser = authService.sanitizeUser(newUser);
-    return sendJson(
-      res,
-      201,
-      {
-        success: true,
-        token: session.token,
-        expiresAt: session.expiresAt,
-        role: safeUser.role,
-        user: safeUser
-      },
-      req
-    );
+    if (body.renewSessions === true) sessionStore.revokeAllForEmail(email, null);
+    const session = sessionStore.issueToken(user);
+    return sendJson(res, 200, { success: true, role: user.role, token: session.token,
+      expiresAt: session.expiresAt, user: authService.sanitizeUser(user) }, req);
   }
 
   if (method === 'GET' && pathname === '/api/auth/me') {
@@ -726,6 +717,10 @@ const server = http.createServer(async (req, res) => {
 
   if (method === 'POST' && pathname === '/api/fruits') {
     const body = await parseBody(req);
+    // Read after receiving the body so concurrent product submissions see the latest catalog.
+    const catalog = loadDb();
+    const existing = catalog.fruits.find(fruit => fruit.id === body.id);
+    if (existing) return sendJson(res, 200, { success: true, data: existing });
     const newFruit = {
       id: body.id || ('custom_' + Date.now()),
       name: body.name || 'Hộp trái cây mới',
@@ -733,11 +728,53 @@ const server = http.createServer(async (req, res) => {
       price: Number(body.price) || 45000,
       rating: body.rating || '5.0',
       description: body.description || 'Trái cây tươi cắt sẵn trong ngày.',
-      emoji: body.emoji || '🍇'
+      emoji: body.emoji || '🍇',
+      imageUrl: typeof body.imageUrl === 'string' && body.imageUrl.startsWith('https://') ? body.imageUrl : ''
     };
-    db.fruits.unshift(newFruit);
-    saveDb(db);
+    catalog.fruits.unshift(newFruit);
+    saveDb(catalog);
     return sendJson(res, 201, { success: true, data: newFruit });
+  }
+
+  const ratingRoute = pathname.match(/^\/api\/fruits\/([^/]+)\/rating$/);
+  if (ratingRoute && (method === 'GET' || method === 'PUT')) {
+    const body = method === 'PUT' ? await parseBody(req) : null;
+    const store = loadDb();
+    const auth = sessionStore.verifyAuthHeader(req.headers.authorization, store.users);
+    if (!auth.ok) return sendJson(res, auth.status, { success: false, message: auth.message }, req);
+    const fruit = store.fruits.find(item => item.id === decodeURIComponent(ratingRoute[1]));
+    if (!fruit) return sendJson(res, 404, { success: false });
+    const reviews = store.productRatings || [];
+    const mine = reviews.filter(row => row.fruitId === fruit.id && row.email === auth.email);
+    const used = new Set(mine.map(row => row.orderKey));
+    const purchases = store.orders.filter(order => {
+      if (order.buyerEmail !== auth.email ||
+          !['Hoàn thành', 'Đã thanh toán & Hoàn thành'].includes(order.status)) return false;
+      if (Array.isArray(order.productIds)) return order.productIds.includes(fruit.id);
+      // Đơn cũ chỉ lưu tên món. Chỉ ghép khi tên xác định đúng một sản phẩm.
+      const uniqueName = store.fruits.filter(item => item.name === fruit.name).length === 1;
+      return uniqueName && String(order.itemsSummary || '').split(/\r?\n/)
+        .some(line => line.replace(/^\s*\d+\s*x\s*/i, '').trim() === fruit.name);
+    }).reverse();
+    const available = purchases.map(order => order.reviewKey || order.orderId).filter(key => !used.has(key));
+    // Lượt đánh giá từ phiên bản cũ cũng chiếm một lần mua.
+    const remaining = available.slice(mine.filter(row => !row.orderKey).length);
+    if (method === 'GET') {
+      return sendJson(res, 200, { success: true, canRate: remaining.length > 0,
+        orderKey: remaining[0] || null, remaining: remaining.length, alreadyRated: mine.length > 0 });
+    }
+    if (!body.orderKey || !remaining.includes(body.orderKey)) {
+      return sendJson(res, 403, { success: false, message: 'Đơn này không còn lượt đánh giá cho sản phẩm' });
+    }
+    if (!Number.isInteger(body.stars) || body.stars < 1 || body.stars > 5) {
+      return sendJson(res, 400, { success: false, message: 'Chọn từ 1 đến 5 sao' });
+    }
+    reviews.push({ fruitId: fruit.id, email: auth.email, orderKey: body.orderKey, stars: body.stars });
+    store.productRatings = reviews;
+    const votes = reviews.filter(row => row.fruitId === fruit.id);
+    fruit.rating = (votes.reduce((sum, row) => sum + row.stars, 0) / votes.length).toFixed(1);
+    saveDb(store);
+    return sendJson(res, 200, { success: true, rating: fruit.rating });
   }
 
   if (pathname.startsWith('/api/fruits/')) {
@@ -746,6 +783,12 @@ const server = http.createServer(async (req, res) => {
       const body = await parseBody(req);
       const item = db.fruits.find(f => f.id === id);
       if (!item) return sendJson(res, 404, { success: false, message: 'Không tìm thấy sản phẩm' });
+      if (body.imageUrl !== undefined) {
+        if (typeof body.imageUrl !== 'string' || !body.imageUrl.startsWith('https://')) {
+          return sendJson(res, 400, { success: false, message: 'URL ảnh không hợp lệ' });
+        }
+        item.imageUrl = body.imageUrl;
+      }
       if (body.name) item.name = body.name;
       if (body.category) item.category = body.category;
       if (body.price !== undefined) item.price = Number(body.price);
@@ -767,6 +810,9 @@ const server = http.createServer(async (req, res) => {
 
   if (method === 'POST' && pathname === '/api/orders') {
     const body = await parseBody(req);
+    const store = loadDb();
+    const buyer = sessionStore.verifyAuthHeader(req.headers.authorization, store.users);
+    const ids = Array.isArray(body.productIds) ? body.productIds : [];
     const newOrder = {
       orderId: body.orderId || ('#FR-' + Math.floor(2000 + Math.random() * 7900)),
       dateTime: body.dateTime || new Date().toLocaleString('vi-VN'),
@@ -775,8 +821,17 @@ const server = http.createServer(async (req, res) => {
       address: body.address || 'TP. Hồ Chí Minh',
       status: body.status || 'Đã thanh toán (QR)'
     };
-    db.orders.unshift(newOrder);
-    saveDb(db);
+    if (buyer.ok) {
+      newOrder.reviewKey = require('crypto').randomUUID();
+      newOrder.buyerEmail = buyer.email;
+      newOrder.productIds = [...new Set(ids.filter(id => store.fruits.some(fruit => fruit.id === id)))];
+      // Checkout creates a new order. Completion comes from the order-management flow.
+      if (['Hoàn thành', 'Đã thanh toán & Hoàn thành'].includes(newOrder.status)) {
+        newOrder.status = 'Chờ xử lý';
+      }
+    }
+    store.orders.unshift(newOrder);
+    saveDb(store);
     return sendJson(res, 201, { success: true, data: newOrder });
   }
 

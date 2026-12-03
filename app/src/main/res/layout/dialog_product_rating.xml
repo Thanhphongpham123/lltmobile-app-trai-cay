@@ -1,0 +1,9 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:gravity="center_horizontal" android:padding="16dp">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="Chọn từ 1 đến 5 sao" android:labelFor="@id/productStars" />
+    <RatingBar android:id="@+id/productStars" android:layout_width="wrap_content"
+        android:layout_height="wrap_content" android:numStars="5" android:stepSize="1"
+        android:rating="0" android:isIndicator="false" android:progressTint="#E65100" />
+</LinearLayout>

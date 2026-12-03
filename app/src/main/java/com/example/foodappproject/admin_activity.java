@@ -32,6 +32,46 @@ import java.util.List;
 
 public class admin_activity extends AppCompatActivity {
 
+    private String photoProductId;
+    private final androidx.activity.result.ActivityResultLauncher<String> pickProductPhoto =
+            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.GetContent(), uri -> {
+                String id = photoProductId;
+                photoProductId = null;
+                if (uri == null || id == null) return;
+                Toast.makeText(this, "Đang cập nhật ảnh sản phẩm…", Toast.LENGTH_SHORT).show();
+                android.content.Context app = getApplicationContext();
+                ApiClient.executeBackground(() -> {
+                    boolean saved = false;
+                    try {
+                        String url = AvatarUpload.upload(app, uri);
+                        org.json.JSONObject body = new org.json.JSONObject().put("imageUrl", url);
+                        ApiClient.ApiResponse result = ApiClient.requestDetailed("PUT", "/fruits/" + ApiClient.encodePath(id), body, null);
+                        org.json.JSONObject data = result.isSuccess() ? result.body.optJSONObject("data") : null;
+                        saved = data != null && id.equals(data.optString("id")) && url.equals(data.optString("imageUrl"));
+                        if (saved) {
+                            List<FoodDataManager.FoodItem> foods = FoodDataManager.getAllFoods(app);
+                            for (FoodDataManager.FoodItem item : foods) {
+                                if (id.equals(item.id)) item.imageUrl = url;
+                            }
+                            FoodDataManager.saveAllFoods(app, foods);
+                        }
+                    } catch (Exception ignored) {
+                        saved = false;
+                    }
+                    String message = saved ? "Đã cập nhật ảnh sản phẩm" : "Chưa lưu được ảnh. Hãy kiểm tra kết nối và thử lại.";
+                    runOnUiThread(() -> {
+                        Toast.makeText(app, message, Toast.LENGTH_LONG).show();
+                        if (!isFinishing() && !isDestroyed()) refreshDashboard();
+                    });
+                });
+            });
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString("photoProductId", photoProductId);
+    }
+
     private int activeTab = 0; // 0 = Orders & Pending QR, 1 = Products, 2 = Store
 
     private TextView tvAdminStoreSubtitle;
@@ -52,6 +92,7 @@ public class admin_activity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) photoProductId = savedInstanceState.getString("photoProductId");
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_admin);
 
@@ -435,61 +476,26 @@ public class admin_activity extends AppCompatActivity {
         llAdminContent.addView(btnAddNew);
 
         for (FoodDataManager.FoodItem food : foods) {
-            LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.HORIZONTAL);
-            card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setBackgroundResource(R.drawable.bg_card_white);
-            card.setPadding(dp(12), dp(12), dp(12), dp(12));
+            LinearLayout card = (LinearLayout) getLayoutInflater().inflate(
+                    R.layout.row_shop_food, llAdminContent, false);
+            LinearLayout.LayoutParams cardLp = (LinearLayout.LayoutParams) card.getLayoutParams();
+            cardLp.bottomMargin = dp(12);
+            FoodThumbnail.bind(food, card.findViewById(R.id.foodPhoto), card.findViewById(R.id.foodEmoji));
+            ((TextView) card.findViewById(R.id.foodName)).setText(food.name);
+            ((TextView) card.findViewById(R.id.foodMeta)).setText(food.category + "  •  Đánh giá " + food.rating);
+            ((TextView) card.findViewById(R.id.foodPrice)).setText(FoodDataManager.formatCurrency(food.price));
 
-            LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-            );
-            cardLp.bottomMargin = dp(10);
-            card.setLayoutParams(cardLp);
-
-            TextView tvEmoji = new TextView(this);
-            tvEmoji.setText(food.emoji);
-            tvEmoji.setTextSize(28f);
-            tvEmoji.setGravity(Gravity.CENTER);
-            tvEmoji.setBackgroundResource(R.drawable.bg_food_thumb);
-            LinearLayout.LayoutParams emojiLp = new LinearLayout.LayoutParams(dp(56), dp(56));
-            emojiLp.setMarginEnd(dp(12));
-            tvEmoji.setLayoutParams(emojiLp);
-            card.addView(tvEmoji);
-
-            LinearLayout infoCol = new LinearLayout(this);
-            infoCol.setOrientation(LinearLayout.VERTICAL);
-            infoCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            TextView tvName = new TextView(this);
-            tvName.setText(food.name);
-            tvName.setTextSize(15f);
-            tvName.setTypeface(null, Typeface.BOLD);
-            tvName.setTextColor(Color.parseColor("#1B5E20"));
-            infoCol.addView(tvName);
-
-            TextView tvCatPrice = new TextView(this);
-            tvCatPrice.setText(food.category + "  •  " + FoodDataManager.formatCurrency(food.price));
-            tvCatPrice.setTextSize(13.5f);
-            tvCatPrice.setTypeface(null, Typeface.BOLD);
-            tvCatPrice.setTextColor(Color.parseColor("#E65100"));
-            tvCatPrice.setPadding(0, dp(3), 0, 0);
-            infoCol.addView(tvCatPrice);
-
-            card.addView(infoCol);
-
-            Button btnEdit = new Button(this);
+            Button btnEdit = card.findViewById(R.id.addFood);
+            card.removeView(btnEdit);
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            actionsLp.setMarginStart(dp(8));
+            card.addView(actions, actionsLp);
             btnEdit.setText("Sửa");
-            btnEdit.setAllCaps(false);
-            btnEdit.setTextSize(12f);
-            btnEdit.setTextColor(Color.WHITE);
-            btnEdit.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#2E7D32")));
-            LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(dp(58), dp(38));
-            editLp.setMarginEnd(dp(4));
-            btnEdit.setLayoutParams(editLp);
             btnEdit.setOnClickListener(v -> showEditProductDialog(food));
-            card.addView(btnEdit);
+            actions.addView(btnEdit, ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
 
             Button btnDel = new Button(this);
             btnDel.setText("Xóa");
@@ -497,7 +503,7 @@ public class admin_activity extends AppCompatActivity {
             btnDel.setTextSize(12f);
             btnDel.setTextColor(Color.WHITE);
             btnDel.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#D32F2F")));
-            btnDel.setLayoutParams(new LinearLayout.LayoutParams(dp(58), dp(38)));
+
             btnDel.setOnClickListener(v -> {
                 new AlertDialog.Builder(this)
                         .setTitle("Xóa sản phẩm")
@@ -510,7 +516,7 @@ public class admin_activity extends AppCompatActivity {
                         .setNegativeButton("Hủy", null)
                         .show();
             });
-            card.addView(btnDel);
+            actions.addView(btnDel, ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
 
             llAdminContent.addView(card);
         }
@@ -549,6 +555,10 @@ public class admin_activity extends AppCompatActivity {
 
         new AlertDialog.Builder(this)
                 .setTitle("Chỉnh Sửa Sản Phẩm")
+                .setNeutralButton("Chọn ảnh", (dialog, which) -> {
+                    photoProductId = food.id;
+                    pickProductPhoto.launch("image/*");
+                })
                 .setView(layout)
                 .setPositiveButton("Lưu Thay Đổi", (d, w) -> {
                     String name = edtName.getText().toString().trim();

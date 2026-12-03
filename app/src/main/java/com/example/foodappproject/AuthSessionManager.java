@@ -101,6 +101,7 @@ public final class AuthSessionManager {
         }
         editor.apply();
 
+        com.google.firebase.auth.FirebaseAuth.getInstance().signOut();
         ApiClient.setAuthToken(null);
         purgeLegacyPlaintextPasswords(context);
     }

@@ -41,9 +41,9 @@ public class AvatarUpload extends ViewModel {
         }, "avatar-upload").start();
     }
 
-    private static String upload(Context app, Uri uri) throws Exception {
-        String cloud = app.getString(R.string.avatar_cloud_name);
-        String preset = app.getString(R.string.avatar_upload_preset);
+    static String upload(Context app, Uri uri) throws Exception {
+        String cloud = app.getString(R.string.avatar_cloud_name).trim();
+        String preset = app.getString(R.string.avatar_upload_preset).trim();
         URL endpoint = new URL("https://api.cloudinary.com/v1_1/" + cloud + "/image/upload");
         HttpURLConnection connection = (HttpURLConnection) endpoint.openConnection();
         String boundary = UUID.randomUUID().toString();
