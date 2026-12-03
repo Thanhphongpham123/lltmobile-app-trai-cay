@@ -260,6 +260,18 @@ public class cart_activity extends AppCompatActivity {
         waitBox.addView(tvWaitStatus);
 
         container.addView(waitBox);
+
+        for (FoodDataManager.CartItem item : FoodDataManager.getCartItems(this)) {
+            LinearLayout product = new LinearLayout(this);
+            product.setGravity(Gravity.CENTER_VERTICAL);
+            product.setPadding(0, dp(8), 0, 0);
+            addProductThumbnail(product, item.food);
+            TextView label = new TextView(this);
+            label.setText(item.food.name + " × " + item.quantity);
+            label.setTextColor(Color.parseColor("#1B5E20"));
+            product.addView(label);
+            container.addView(product, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
         scrollView.addView(container);
 
         AlertDialog qrDialog = new AlertDialog.Builder(this)
@@ -331,6 +343,23 @@ public class cart_activity extends AppCompatActivity {
         switchTab(true);
     }
 
+    private void addProductThumbnail(LinearLayout row, FoodDataManager.FoodItem food) {
+        ImageView photo = new ImageView(this);
+        photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        photo.setBackgroundResource(R.drawable.bg_food_thumb);
+        photo.setClipToOutline(true);
+        photo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        TextView emoji = new TextView(this);
+        emoji.setTextSize(28f);
+        emoji.setGravity(Gravity.CENTER);
+        emoji.setBackgroundResource(R.drawable.bg_food_thumb);
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(54), dp(54));
+        size.setMarginEnd(dp(12));
+        row.addView(photo, size);
+        row.addView(emoji, new LinearLayout.LayoutParams(size));
+        FoodThumbnail.bind(food, photo, emoji);
+    }
+
     private int dp(int val) {
         return (int) (val * getResources().getDisplayMetrics().density);
     }
@@ -368,15 +397,8 @@ public class cart_activity extends AppCompatActivity {
             rowLp.bottomMargin = dp(10);
             row.setLayoutParams(rowLp);
 
-            TextView tvEmoji = new TextView(this);
-            tvEmoji.setText(item.food.emoji);
-            tvEmoji.setTextSize(28f);
-            tvEmoji.setGravity(Gravity.CENTER);
-            tvEmoji.setBackgroundResource(R.drawable.bg_food_thumb);
-            LinearLayout.LayoutParams emojiLp = new LinearLayout.LayoutParams(dp(54), dp(54));
-            emojiLp.setMarginEnd(dp(12));
-            tvEmoji.setLayoutParams(emojiLp);
-            row.addView(tvEmoji);
+            addProductThumbnail(row, item.food);
+
 
             LinearLayout infoCol = new LinearLayout(this);
             infoCol.setOrientation(LinearLayout.VERTICAL);
