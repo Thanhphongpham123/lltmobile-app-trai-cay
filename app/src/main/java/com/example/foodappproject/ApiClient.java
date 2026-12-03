@@ -26,7 +26,10 @@ public class ApiClient {
 
     private static final String TAG = "FreshCutAPI";
     // 10.0.2.2 là địa chỉ IP đặc biệt của máy ảo Android trỏ về localhost (127.0.0.1) của máy tính
-    public static final String BASE_URL = "http://10.0.2.2:3000/api";
+    public static final String BASE_URL = android.os.Build.FINGERPRINT.startsWith("generic")
+            || android.os.Build.MODEL.contains("sdk_gphone")
+            || android.os.Build.MODEL.contains("Emulator")
+            ? "http://10.0.2.2:3000/api" : "http://127.0.0.1:3000/api";
 
     private static final ExecutorService executor = Executors.newCachedThreadPool();
 
